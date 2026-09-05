@@ -9,18 +9,18 @@
 Git 归属问题，都已完成并形成本地 commit；CLI 与三套 Agent Skill 已安装。
 
 用户已拍板：根 `wiki/` 与 `raw/` **不进现有 `ai-workspace` 仓**，改为独立数据仓
-`workspace-wiki`（按 `dl-lab` 的既有约定：嵌套在工作区目录下、独立远端、被根仓
+`workspace-notes`（按 `dl-lab` 的既有约定：嵌套在工作区目录下、独立远端、被根仓
 白名单 `.gitignore` 自动忽略）。迁移已完成，`doctor` 的 9 条 `ignored-canonical`
 已清零。
 
 四套 Wiki 现在**全部**是 `configured`，`lint --recursive` 全绿，`doctor --recursive`
-只余 `workspace-wiki` 的 `no-origin`。
+只余 `workspace-notes` 的 `no-origin`。
 
 当前下一步是第 6.3 节，但它的前提要先核实：`bin/ws` **在根仓里并不存在**，
 它是上一轮 workflow-rebuild-v2 计划过、从未建出来的文件。
 
-8 个仓的本轮 commit **已全部 push**，`doctor --recursive` 现在四套全 OK、零告警。
-`workspace-wiki` 的私有远端已建。
+8 个仓的本轮 commit 已 push;此后又做了一轮**命名统一**(见下),新增的 commit
+尚未 push。`doctor --recursive` 四套全 OK、零告警。
 
 ## 1. 阅读顺序
 
@@ -207,10 +207,10 @@ Git doctor、proposal/publish、human placeholder 回滚、三 Agent 安装器�
 ### 4.3 真实数据只读验证
 
 ```text
-dl-lab/llmwiki/wiki       8 pages   configured
+dl-lab/docs/wiki       8 pages   configured
 reading-notes/wiki       33 pages   configured
-soc/knowledge/wiki        0 pages   configured
-workspace-wiki/wiki       4 pages   configured
+soc/docs/wiki             0 pages   configured
+workspace-notes/wiki       4 pages   configured
 ```
 
 （此表是 6.1 / 6.2 完成后的状态。最初四套里只有 reading-notes 是 configured，
@@ -227,7 +227,7 @@ workspace-wiki/wiki       4 pages   configured
 - dl-lab：0 error / 0 warning / 0 notice。
 - reading-notes：0 error / 0 warning / 1 expected human-action notice。
 - soc：0 error / 0 warning / 0 notice（`missing-schema` 已随 6.2 消掉）。
-- workspace-wiki：0 error / 0 warning / 0 notice。
+- workspace-notes：0 error / 0 warning / 0 notice。
 
 ### 4.4 doctor 找到的硬问题（已在 6.1 修掉）
 
@@ -246,7 +246,7 @@ wiki/graph/ontology.yaml
 ```
 
 这意味着这些文件当时没有 Git 历史，是与用户“稳定可控”目标冲突的唯一硬性数据问题。
-现已随 `workspace-wiki` 独立成仓解决：`agent-wiki doctor workspace-wiki` 的 9 条
+现已随 `workspace-notes` 独立成仓解决：`agent-wiki doctor workspace-notes` 的 9 条
 `ignored-canonical` 全部清零，只余 `no-origin`（远端未建）。
 reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered by Git。
 
@@ -254,29 +254,36 @@ reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered
 
 ## 5. 当前 Git 状态
 
-本轮全部 commit 已 push，8 个仓工作树干净、与各自 `origin/main` 同步。
+第一轮(agent-wiki 接入)的 commit 已全部 push。第二轮(命名统一)的 commit
+**尚未 push**。
 
-| 仓库 | 远端 | 本轮末端 commit |
-|---|---|---|
-| `agent-wiki` | `rf-s-ca-us/agent-wiki` | `352cdca`（空仓首推，本文件的更新会再加） |
-| `workspace-wiki` | `rf-s-ca-us/workspace-wiki`（本轮新建，私有） | `d4e0fdf` |
-| `ai-workspace` | `rf-s-ca-us/ai-workspace` | `bd298cf` |
-| `reading-notes` | `rf-s-ca-us/reading-notes` | `0084edd` |
-| `dl-lab` | `rf-s-ca-us/dl-lab` | `f7060e2` |
-| `dl-lab/llmwiki` | `rf-s-ca-us/dl-lab-docs` | `250c96e` |
-| `soc` | `rf-s-ca-us/soc` | `ce8e19d` |
-| `soc/knowledge` | `rf-s-ca-us/soc-docs` | `ede6494` |
+| 仓库 | 挂载点 | 远端 | 未 push |
+|---|---|---|---|
+| `ai-workspace` | — | `ai-workspace` | `6b618fd` |
+| `agent-wiki` | — | `agent-wiki` | 本文件的更新 |
+| `workspace-notes` | 顶层 | `workspace-notes` | 无 |
+| `reading-notes` | 顶层 | `reading-notes` | 无 |
+| `dl-lab` | — | `dl-lab` | `991de44` `4202f99` `+CLAUDE.md` |
+| `dl-lab/docs` | `docs/` | `dl-lab-docs` | `05a0756` |
+| `soc` | — | `soc` | `5944bb2` |
+| `soc/docs` | `docs/` | `soc-docs` | `778fea6` `a0e43f8` |
+| `ros-learning` | — | `ros-learning` | `a1eb2d4` `eec6ed2` |
+| `ros-learning/docs` | `docs/` | `ros-learning-docs` | `e9c5884` |
+| `hello-agents` | — | `hello-agents`(分支 **`my-learning`**,不是 main) | `4fe9f45` |
+| `hello-agents/notes` | `notes/` | `hello-agents-notes` | `89e6e53` |
+| `yocto-rk3566` | — | `yocto-rk3566` | 无 |
 
-根仓 `archive/_workspace/` 下三个目录仍是 untracked，属已有用户工作，不要清理。
+根仓 `archive/_workspace/` 下 4 个目录仍 untracked(含本轮新写的
+`agent-wiki-rollout/overview.html`),属已有用户工作,不要清理。
 
-两个文档仓都已从 detached HEAD 切回 `main`。push 顺序是硬的：文档仓先，父仓的
-gitlink 才有得指。
+所有子仓 HEAD 都在分支上,没有 detached HEAD 了。push 顺序是硬的:文档仓先,
+父仓的 gitlink 才有得指。
 
-注意：`gh repo create --source=. --push` 会把 remote 设成 HTTPS 并在那上面推失败
-（`Repository not found`）。本工作区所有仓统一走 SSH，建完仓要
+注意:`gh repo create --source=. --push` 会把 remote 设成 HTTPS 并在那上面推失败
+(`Repository not found`)。本工作区所有仓统一走 SSH,建完仓要
 `git remote set-url origin git@github.com:…` 再 push。
 
-`doctor` 检查 tracked/ignored/origin 是否存在，**不检查 commit 是否已经 push**。
+`doctor` 检查 tracked/ignored/origin 是否存在,**不检查 commit 是否已经 push**。
 
 ## 6. 下一步，按顺序
 
@@ -285,7 +292,7 @@ gitlink 才有得指。
 用户否决了"纳入现有 `ai-workspace` 仓"的推荐，选择新建独立数据仓。已落地：
 
 ```text
-/home/rf_s/ai-workspace/workspace-wiki
+/home/rf_s/ai-workspace/workspace-notes
   d4e0fdf init: 工作区级 Wiki 独立成仓
 ```
 
@@ -296,7 +303,7 @@ gitlink 才有得指。
 - `wiki/review.base` 从 reading-notes 复制。
 - `wiki/graph/` 的 `sqlite`/`graphml` 继续按 `graph/.gitignore` 视作可重建投影，
   `nodes.jsonl`/`edges.jsonl`/`ontology.yaml` 入库。
-- 根仓白名单 `.gitignore` 是 `/*` + 少数放行，`workspace-wiki/` 自动被忽略，
+- 根仓白名单 `.gitignore` 是 `/*` + 少数放行，`workspace-notes/` 自动被忽略，
   **没有改动 `.gitignore`**。
 
 根仓同批回填了全部指向旧路径的引用（`bd298cf`）——这类引用落空不报错，只是那一步
@@ -309,10 +316,10 @@ gitlink 才有得指。
 
 `wiki_search.py` 默认读 `./wiki`，已在文档里补 `--wiki` 显式指定；
 `upgrade.md` 里的 `init_wiki.py .` 会在根仓重新长出一个空 `wiki/`，已改为指向
-`workspace-wiki`。`init.md` 中描述"新建 wiki 默认布局"的 `wiki/` `raw/` 是通用说明，
+`workspace-notes`。`init.md` 中描述"新建 wiki 默认布局"的 `wiki/` `raw/` 是通用说明，
 保持原样。
 
-剩余一项：`workspace-wiki` 的 GitHub 远端尚未创建，`doctor` 会持续报 `no-origin`
+剩余一项：`workspace-notes` 的 GitHub 远端尚未创建，`doctor` 会持续报 `no-origin`
 警告。建远端属对外动作，需用户明确指示。
 
 ### 6.2 其余 Wiki 的兼容接入，已完成
@@ -321,7 +328,7 @@ gitlink 才有得指。
 所以直接 `git checkout main` 即可，没有游离 commit 丢失。提交顺序按 soc-docs
 README 的既有约定：文档仓先 commit，再回代码仓 `git add <挂载点>` 同步 gitlink。
 
-**dl-lab-docs**（`dl-lab/llmwiki`，commit `250c96e`；父仓 `f7060e2`）
+**dl-lab-docs**（`dl-lab/docs`，commit `250c96e`；父仓 `f7060e2`）
 
 - `.agent-wiki.json` 完全按该仓 `wiki/SCHEMA.md` 已有的约定填，不引入新规则。
 - `source_required_frontmatter` 只写 `authors` + `ingested`：SCHEMA.md 的 raw 源
@@ -363,6 +370,37 @@ README 的既有约定：文档仓先 commit，再回代码仓 `git add <挂载�
 - 补齐 `raw/` 与 `raw/assets/` —— schema 一直这么写，目录此前并不存在。
 - `wiki/log.md` 记了一条 `schema` 操作；`README.md` 的 schema 指针改到新位置。
 
+### 6.2b 仓库与挂载点命名统一,已完成
+
+用户反馈"从名字看不出哪个仓装 wiki"。核实后结论是**改仓名解决不了**:5 个文档仓
+里只有 2 个有 wiki,`soc-docs` 里 `wiki/` 还只占三分之一(另有 `learning/`
+`bringup/` `reference/`),另外 2 套 wiki 压根不在文档仓里。「有没有 wiki」跟仓的
+身份正交,编进仓名必然说谎。
+
+真正乱的是**挂载点**:仓名早已统一成 `<repo>-docs`,挂载点却是 `llmwiki` /
+`knowledge` / `study` / `lessons` / `docs` 五花八门。定两条规则,无例外:
+
+- 我自己的代码仓 → 文档挂 `docs/`,仓名 `<repo>-docs`
+- fork 的仓(上游占了 `docs/`)或纯笔记型 → 挂 `notes/`,仓名 `<repo>-notes`
+
+改动:`dl-lab/llmwiki`→`docs`、`soc/knowledge`→`docs`、`ros-learning/lessons`→
+`docs`、`hello-agents/study`→`notes`(仓 `hello-agents-docs`→`hello-agents-notes`)、
+`workspace-wiki`→`workspace-notes`(仓名 + 目录 + 远端)。
+
+三个必须记住的坑:
+
+1. **`git mv` 只改 `.gitmodules` 的 `path`,不改 section 名**,会留下
+   `[submodule "llmwiki"] path = docs` 这种半截状态。要连 section 名、
+   `.git/config` 段名、`.git/modules/<name>/` 目录、子仓 `.git` 文件里的
+   `gitdir:` 一起改。脚本见本条最后。
+2. **改名前必须先确认目标名没被占用**。`hello-agents` 已有一个被跟踪的 `docs/`
+   (上游教材),`git mv study docs` 变成了「移进去」而非「改名」,还连带把
+   `.git/modules/study` 改错、写了个假的 `docs/.git`。已完整回退,该仓改用
+   `notes/`。
+3. **`hello-agents` 的默认分支是 `my-learning`,不是 `main`**。
+
+`agent-wiki discover` 是「哪些仓有 wiki」的权威查法,一行输出、永不漂移。
+
 ### 6.3 接回工作区入口
 
 **先核实前提**：`bin/ws` 在根仓里**并不存在**。它是上一轮 workflow-rebuild-v2
@@ -402,8 +440,8 @@ Hermes 也自带一个名为 `llm-wiki` 的 builtin skill。新项目使用独�
 
 ### 6.5 Push，已完成
 
-本轮 8 个仓全部 push 完毕，清单见第 5 节。`workspace-wiki` 的私有远端
-`git@github.com:rf-s-ca-us/workspace-wiki.git` 是本轮新建的。
+本轮 8 个仓全部 push 完毕，清单见第 5 节。`workspace-notes` 的私有远端
+`git@github.com:rf-s-ca-us/workspace-notes.git` 是本轮新建的。
 
 往后仍是硬约束：**用户没明确说 push 就不要 push**，也不 amend / force push /
 `git reset --hard`。
