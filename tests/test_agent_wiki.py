@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_wiki.config import CONFIG_NAME, discover, load_config, resolve_target
+from agent_wiki.doctor import doctor
+from agent_wiki.frontmatter import parse, set_scalar
+from agent_wiki.initializer import initialize
+from agent_wiki.lint import lint, summary
+from agent_wiki.search import search
+from agent_wiki.status import wiki_status
+from agent_wiki.workflow import propose, publish
+from scripts.install_skill import install
+
+
+SOURCE_PAGE = """---
+type: source
+title: "证据"
+status: published
+tags: [test]
+raw: raw/evidence.md
+ingested: 2026-09-05
+created: 2026-09-05
+updated: 2026-09-05
+---
+
+# 证据
+
+反向传播需要沿计算图反向应用链式法则。
+"""
+
+CONCEPT_PAGE = """---
+type: concept
+title: "反向传播"
+status: review
+tags: [deep-learning]
+sources: [evidence]
+created: 2026-09-05
+updated: 2026-09-05
+---
+
+# 反向传播
+
+梯度沿着计算图反向传播。参见 [[evidence]]。
+"""
+
+
+class AgentWikiTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        initialize(self.root, obsidian=True)
+        (self.root / "raw" / "evidence.md").write_text("raw evidence\n", encoding="utf-8")
+        (self.root / "wiki" / "sources" / "evidence.md").write_text(SOURCE_PAGE, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_initialization_and_discovery(self) -> None:
+        self.assertTrue((self.root / CONFIG_NAME).is_file())
+        self.assertTrue((self.root / "wiki" / "review.base").is_file())
+        configs = discover(self.root)
+        self.assertEqual([config.wiki_root for config in configs], [(self.root / "wiki").resolve()])
+        with self.assertRaisesRegex(ValueError, "Refusing to overwrite"):
+            initialize(self.root)
+
+    def test_initialization_refuses_existing_unconfigured_wiki(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wiki = root / "wiki"
+            wiki.mkdir()
+            (wiki / "index.md").write_text("# Existing\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "existing wiki"):
+                initialize(root)
+            self.assertFalse((root / CONFIG_NAME).exists())
+
+    def test_configuration_paths_cannot_escape_project(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaisesRegex(ValueError, "relative path"):
+                initialize(root, raw_dir="../outside")
+
+            root.mkdir(exist_ok=True)
+            config_path = root / CONFIG_NAME
+            config_path.write_text(
+                json.dumps({"schema_version": 1, "wiki_dir": "wiki", "raw_dir": "/"}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "relative path"):
+                load_config(config_path)
+
+    def test_frontmatter_parser_and_scalar_update(self) -> None:
+        parsed = parse(CONCEPT_PAGE)
+        self.assertEqual(parsed.values["tags"], ["deep-learning"])
+        updated = set_scalar(CONCEPT_PAGE, "status", "published")
+        self.assertEqual(parse(updated).values["status"], "published")
+        self.assertIn("# 反向传播", updated)
+
+    def test_lint_valid_pages_and_detects_broken_link(self) -> None:
+        concept = self.root / "wiki" / "concepts" / "backpropagation.md"
+        concept.write_text(CONCEPT_PAGE, encoding="utf-8")
+        config = resolve_target(self.root)
+        counts = summary(lint(config))
+        self.assertEqual(counts["errors"], 0)
+
+        concept.write_text(CONCEPT_PAGE.replace("[[evidence]]", "[[missing]]"), encoding="utf-8")
+        findings = lint(config)
+        self.assertIn("broken-wikilink", {finding.code for finding in findings})
+
+    def test_cjk_search_and_status(self) -> None:
+        concept = self.root / "wiki" / "concepts" / "backpropagation.md"
+        concept.write_text(CONCEPT_PAGE, encoding="utf-8")
+        config = load_config(self.root / CONFIG_NAME)
+        results = search([config], "梯度 计算图")
+        self.assertEqual(results[0].page.slug, "backpropagation")
+
+        status = wiki_status(config)
+        self.assertEqual(len(status["review_queue"]), 1)
+
+    def test_propose_forces_review_and_publish_validates(self) -> None:
+        draft = self.root / "draft.md"
+        draft.write_text(CONCEPT_PAGE.replace("status: review", "status: inbox"), encoding="utf-8")
+        config = resolve_target(self.root)
+        transition = propose(config, draft, "concepts/backpropagation.md")
+        self.assertEqual(transition.status, "review")
+        self.assertEqual(parse(transition.path.read_text(encoding="utf-8")).values["status"], "review")
+
+        published = publish(config, "concepts/backpropagation.md")
+        self.assertEqual(published.status, "published")
+        self.assertEqual(parse(published.path.read_text(encoding="utf-8")).values["status"], "published")
+
+    def test_human_placeholder_blocks_publish(self) -> None:
+        config_path = self.root / CONFIG_NAME
+        payload = json.loads(config_path.read_text(encoding="utf-8"))
+        payload["human_owned_sections"] = [
+            {"heading": "## [B] 你的总结", "placeholder": "（待你 generate）"}
+        ]
+        config_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        config = load_config(config_path)
+
+        draft = self.root / "human-draft.md"
+        draft.write_text(
+            CONCEPT_PAGE + "\n## [B] 你的总结\n\n（待你 generate）\n",
+            encoding="utf-8",
+        )
+        propose(config, draft, "concepts/human-note.md")
+        with self.assertRaisesRegex(ValueError, "human-action-required"):
+            publish(config, "concepts/human-note.md")
+        text = (self.root / "wiki" / "concepts" / "human-note.md").read_text(encoding="utf-8")
+        self.assertEqual(parse(text).values["status"], "review")
+
+    def test_doctor_requires_canonical_files_to_be_tracked(self) -> None:
+        config = resolve_target(self.root)
+        initial_codes = {finding.code for finding in doctor(config)}
+        self.assertIn("no-git-repository", initial_codes)
+
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+        findings = doctor(config)
+        self.assertNotIn(
+            "untracked-canonical",
+            {finding.code for finding in findings},
+        )
+        self.assertEqual(sum(finding.severity == "error" for finding in findings), 0)
+
+    def test_skill_installer_uses_one_source_and_refuses_overwrite(self) -> None:
+        source = self.root / "skill-source"
+        source.mkdir()
+        (source / "SKILL.md").write_text("---\nname: agent-wiki\n---\n", encoding="utf-8")
+        home = self.root / "home"
+        results = install(["codex", "claude", "hermes"], home=home, source=source)
+        self.assertEqual({result.action for result in results}, {"symlink"})
+        self.assertTrue((home / ".agents" / "skills" / "agent-wiki").is_symlink())
+        repeated = install(["codex"], home=home, source=source)
+        self.assertEqual(repeated[0].action, "unchanged")
+
+        other = self.root / "other-skill"
+        other.mkdir()
+        (other / "SKILL.md").write_text("other\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "refusing to overwrite"):
+            install(["codex"], home=home, source=other)
+
+
+if __name__ == "__main__":
+    unittest.main()

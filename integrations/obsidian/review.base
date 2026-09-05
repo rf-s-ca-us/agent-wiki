@@ -1,0 +1,38 @@
+properties:
+  status:
+    displayName: Status
+  type:
+    displayName: Type
+  updated:
+    displayName: Updated
+views:
+  - type: table
+    name: "Review queue"
+    filters:
+      and:
+        - 'status == "review"'
+    order:
+      - file.name
+      - type
+      - updated
+      - status
+  - type: table
+    name: "Needs attention"
+    filters:
+      or:
+        - 'status == "inbox"'
+        - 'status == "stale"'
+    order:
+      - file.name
+      - type
+      - updated
+      - status
+  - type: table
+    name: "Published"
+    filters:
+      and:
+        - 'status == "published"'
+    order:
+      - file.name
+      - type
+      - updated

@@ -1,0 +1,6 @@
+include AGENTS.md
+include README.md
+recursive-include adapters *.md
+recursive-include docs *.md
+recursive-include integrations *.md *.base
+recursive-include skills *.md
