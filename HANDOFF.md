@@ -19,8 +19,12 @@ Git 归属问题，都已完成并形成本地 commit；CLI 与三套 Agent Skil
 当前下一步是第 6.3 节，但它的前提要先核实：`bin/ws` **在根仓里并不存在**，
 它是上一轮 workflow-rebuild-v2 计划过、从未建出来的文件。
 
-8 个仓的本轮 commit 已 push;此后又做了一轮**命名统一**(见下),新增的 commit
-尚未 push。`doctor --recursive` 四套全 OK、零告警。
+此后又做了两轮:**命名统一**与**知识层收敛**(旧 llm-wiki 已退役,agent-wiki 成为
+唯一实现)。**这两轮的 commit 全部尚未 push。**
+
+Wiki 从 4 套变成 **8 套** —— 准入条件已改为"每个活的仓都建",判据作废。
+`lint --recursive` 与 `doctor --recursive` 八套全绿(仅 reading-notes 1 条
+等人写的 human-action notice)。
 
 ## 1. 阅读顺序
 
@@ -254,34 +258,32 @@ reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered
 
 ## 5. 当前 Git 状态
 
-第一轮(agent-wiki 接入)的 commit 已全部 push。第二轮(命名统一)的 commit
-**尚未 push**。
+第一轮(agent-wiki 接入)已 push。**第二轮(命名统一)与第三轮(知识层收敛)的
+commit 全部未 push。**
 
-| 仓库 | 挂载点 | 远端 | 未 push |
+| 仓库 | 挂载点 | Wiki | 未 push |
 |---|---|---|---|
-| `ai-workspace` | — | `ai-workspace` | `6b618fd` |
-| `agent-wiki` | — | `agent-wiki` | 本文件的更新 |
-| `workspace-notes` | 顶层 | `workspace-notes` | 无 |
-| `reading-notes` | 顶层 | `reading-notes` | 无 |
-| `dl-lab` | — | `dl-lab` | `991de44` `4202f99` `+CLAUDE.md` |
-| `dl-lab/docs` | `docs/` | `dl-lab-docs` | `05a0756` |
-| `soc` | — | `soc` | `5944bb2` |
-| `soc/docs` | `docs/` | `soc-docs` | `778fea6` `a0e43f8` |
-| `ros-learning` | — | `ros-learning` | `a1eb2d4` `eec6ed2` |
-| `ros-learning/docs` | `docs/` | `ros-learning-docs` | `e9c5884` |
-| `hello-agents` | — | `hello-agents`(分支 **`my-learning`**,不是 main) | `4fe9f45` |
-| `hello-agents/notes` | `notes/` | `hello-agents-notes` | `89e6e53` |
-| `yocto-rk3566` | — | `yocto-rk3566` | 无 |
+| `ai-workspace` | — | — | `6b618fd` `4a4c077` `2340333` `dd686e5` |
+| `agent-wiki` | — | 不建(要分发) | `9ef97a9` `c7107e0` `5623e2e` + 本文件 |
+| `workspace-notes` | 顶层 | ✦ 4 页 | `585e179` |
+| `reading-notes` | 顶层 | ✦ 33 页 | `78d8d23` |
+| `life-plan` | 顶层 | ✦ 新建 | `e4c904e` |
+| `dl-lab` | — | — | 3 个指针 commit |
+| `dl-lab/docs` | `docs/` | ✦ 8 页 | `a43ce44` 等 |
+| `soc` | — | — | `5944bb2` |
+| `soc/docs` | `docs/` | ✦ 0 页 | `778fea6` `a0e43f8` |
+| `ros-learning` | — | — | `e16324c` 等 |
+| `ros-learning/docs` | `docs/` | ✦ 新建 | `ef49124` 等 |
+| `yocto-rk3566` | — | — | `ec74166` |
+| `yocto-rk3566/docs` | `docs/` | ✦ 新建 | `e4e3709` |
+| `hello-agents` | — | — | `234def8`(分支 **`my-learning`**) | 
+| `hello-agents/notes` | `notes/` | ✦ 新建 | `033e9e4` 等 |
+| `ai-workspace-archive` | — | 不建(退役空壳) | 无 |
 
-根仓 `archive/_workspace/` 下 4 个目录仍 untracked(含本轮新写的
-`agent-wiki-rollout/overview.html`),属已有用户工作,不要清理。
+push 顺序是硬的:文档仓先,父仓的 gitlink 才有得指。
 
-所有子仓 HEAD 都在分支上,没有 detached HEAD 了。push 顺序是硬的:文档仓先,
-父仓的 gitlink 才有得指。
-
-注意:`gh repo create --source=. --push` 会把 remote 设成 HTTPS 并在那上面推失败
-(`Repository not found`)。本工作区所有仓统一走 SSH,建完仓要
-`git remote set-url origin git@github.com:…` 再 push。
+注意:`gh repo create --source=. --push` 会把 remote 设成 HTTPS 并在那上面推失败。
+本工作区统一 SSH,建完仓要 `git remote set-url` 再 push。
 
 `doctor` 检查 tracked/ignored/origin 是否存在,**不检查 commit 是否已经 push**。
 
@@ -400,6 +402,39 @@ README 的既有约定：文档仓先 commit，再回代码仓 `git add <挂载�
 3. **`hello-agents` 的默认分支是 `my-learning`,不是 `main`**。
 
 `agent-wiki discover` 是「哪些仓有 wiki」的权威查法,一行输出、永不漂移。
+
+### 6.2c 知识层收敛,已完成
+
+用户对着散报的 9 个问题给了句"总是解决不完,收敛不掉"。重新诊断后结论是:**它们
+不是 9 件事,是同一个主要矛盾的次生症状** —— 新旧两套 wiki 实现并存,切换做了一半。
+
+而且挖出两条**用户早就拍板、从没执行**的决议(上一轮交接第 3 节):
+
+- 决议 ⑥「wiki 按仓拆,根 wiki 收窄成无主的」→「跨仓」准入条件当场作废
+- 决议 ③「不用 `.claude/commands/`」→ `/wiki:*` 7 个命令本就在删除清单里
+
+我此前**两次**回填 `/wiki:*` 的路径 —— 给一个已经决定要拆掉的东西打补丁。
+**教训:动手前先查交接的"已决议"节。**
+
+四个阶段全部执行完:
+
+**P1 补能力**(agent-wiki `9ef97a9`)。graph×3 + stats 共 1369 行照抄再做外科手术,
+不重写 —— 重写必然引入静默漂移。graph 做成 optional extra(需 PyYAML,而不变式是
+"核心零第三方依赖")。验收红线是 `graph extract` 与基线**逐行比对**。
+
+**P2 退役**(agent-wiki `c7107e0` + 根仓 `4a4c077`)。删除前列了张 13 项资产去处表,
+逐项核对才动手 —— 核对中差点丢两样:`architecture.md` 的设计论证一节、`assets/`
+的 graph 种子模板(`agent-wiki init` 完全没有种 graph 层的能力)。都已补。
+
+**P3 文档**(同 `4a4c077`)。`references/wiki.md` 整篇重写。
+
+**P4 收尾**(agent-wiki `5623e2e` + 8 个仓)。四个仓建 wiki 结构;44 页标 published;
+三个工具缺口。
+
+本轮修掉的 bug 里有 6 个是我自己引入或漏掉的,其中**两次是"假绿"**:
+验收脚本没查退出码,`graph extract` 其实报了 argparse 错、文件没重建,diff 比的是
+没动过的原文件;以及 `findings.get("errors")` 永远为空,等于 graph lint 从不报错。
+**教训:验收脚本必须先删产物、再查退出码。**
 
 ### 6.3 接回工作区入口
 
