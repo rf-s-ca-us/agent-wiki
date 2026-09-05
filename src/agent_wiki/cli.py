@@ -14,6 +14,7 @@ from .doctor import doctor
 from .initializer import initialize
 from .lint import lint, summary
 from .search import search
+from .stats import render as render_stats, stats
 from .status import wiki_status
 from .workflow import propose, publish
 
@@ -140,6 +141,71 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_graph(args: argparse.Namespace) -> int:
+    from .graph import MissingGraphDependency  # imported lazily: optional extra
+
+    config = resolve_target(args.target)
+    try:
+        if args.graph_command == "extract":
+            from .graph import compile_graph
+
+            formats = [name.strip() for name in args.formats.split(",") if name.strip()]
+            result = compile_graph(config.wiki_root, formats=formats)
+            if args.json:
+                _json(result)
+            else:
+                print(f"{result['wiki_root']}: {result['nodes']} node(s), {result['edges']} edge(s)"
+                      f" -> {result['out_dir']}")
+                for predicate, count in result["by_predicate"].items():
+                    print(f"  {predicate:22} {count}")
+            return 0
+
+        if args.graph_command == "lint":
+            from .graph import finding_count, graph_lint
+            from .graph.lint import render_text
+
+            findings = graph_lint(config.wiki_root)
+            if args.json:
+                _json(findings)
+            else:
+                print(render_text(findings))
+            return 1 if finding_count(findings) else 0
+
+        from .graph import render_query, run_query
+
+        # 惰性取值:每个子命令只有自己的参数存在于 Namespace 上
+        builders = {
+            "neighbors": lambda: {"node": args.node},
+            "edges": lambda: {"subject": args.subject, "predicate": args.predicate},
+            "path": lambda: {"from": getattr(args, "from"), "to": args.to, "max_depth": args.max_depth},
+            "facts": lambda: {"about": args.about},
+        }
+        options = builders[args.graph_command]()
+        result = run_query(config.wiki_root, args.graph_command, **options)
+        if args.json:
+            _json(result)
+        else:
+            print(render_query(result, args.graph_command))
+        return 0
+    except MissingGraphDependency as exc:
+        print(f"agent-wiki: {exc}", file=sys.stderr)
+        return 3
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"agent-wiki: {exc}", file=sys.stderr)
+        return 2
+
+
+def _cmd_stats(args: argparse.Namespace) -> int:
+    configs = _configs(args.paths, args.recursive)
+    results = [stats(config) for config in configs]
+    if args.json:
+        _json([result.as_dict() for result in results])
+        return 0
+    for result in results:
+        print(render_stats(result))
+    return 0
+
+
 def _cmd_propose(args: argparse.Namespace) -> int:
     config = resolve_target(args.target)
     result = propose(config, args.draft, args.to)
@@ -222,6 +288,45 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser.add_argument("--recursive", action="store_true", help="Discover every wiki below each path.")
     status_parser.add_argument("--json", action="store_true")
     status_parser.set_defaults(func=_cmd_status)
+
+    stats_parser = subparsers.add_parser("stats", help="Show size, shape, and link density.")
+    stats_parser.add_argument("paths", nargs="*")
+    stats_parser.add_argument("--recursive", action="store_true", help="Discover every wiki below each path.")
+    stats_parser.add_argument("--json", action="store_true")
+    stats_parser.set_defaults(func=_cmd_stats)
+
+    # --target / --json 挂在共享 parent 上,子命令前后都能写
+    graph_common = argparse.ArgumentParser(add_help=False)
+    graph_common.add_argument("--target", default=".", help="Wiki project or wiki directory.")
+    graph_common.add_argument("--json", action="store_true")
+
+    graph_parser = subparsers.add_parser(
+        "graph", parents=[graph_common], help="Compile, lint, or query the typed graph layer."
+    )
+    graph_sub = graph_parser.add_subparsers(dest="graph_command", required=True)
+
+    graph_extract = graph_sub.add_parser("extract", parents=[graph_common],
+                                         help="Rebuild nodes/edges/sqlite/graphml from Markdown.")
+    graph_extract.add_argument("--formats", default="jsonl,sqlite,graphml")
+
+    graph_sub.add_parser("lint", parents=[graph_common], help="Check typed edges against the ontology.")
+
+    graph_neighbors = graph_sub.add_parser("neighbors", parents=[graph_common])
+    graph_neighbors.add_argument("--node", required=True)
+
+    graph_edges = graph_sub.add_parser("edges", parents=[graph_common])
+    graph_edges.add_argument("--subject", required=True)
+    graph_edges.add_argument("--predicate")
+
+    graph_path = graph_sub.add_parser("path", parents=[graph_common])
+    graph_path.add_argument("--from", dest="from", required=True)
+    graph_path.add_argument("--to", required=True)
+    graph_path.add_argument("--max-depth", dest="max_depth", type=int, default=6)
+
+    graph_facts = graph_sub.add_parser("facts", parents=[graph_common])
+    graph_facts.add_argument("--about", required=True)
+
+    graph_parser.set_defaults(func=_cmd_graph)
 
     propose_parser = subparsers.add_parser("propose", help="Stage a new Markdown page for human review.")
     propose_parser.add_argument("draft", help="Path to a complete Markdown draft.")

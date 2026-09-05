@@ -13,6 +13,7 @@ from agent_wiki.initializer import initialize
 from agent_wiki.lint import lint, summary
 from agent_wiki.search import search
 from agent_wiki.status import wiki_status
+from agent_wiki.stats import stats
 from agent_wiki.workflow import propose, publish
 from scripts.install_skill import install
 
@@ -46,6 +47,41 @@ updated: 2026-09-05
 # 反向传播
 
 梯度沿着计算图反向传播。参见 [[evidence]]。
+"""
+
+
+GRAPH_ONTOLOGY = """node_types:
+  concept:
+    description: An idea or method.
+  source:
+    description: One ingested source.
+predicates:
+  depends_on:
+    subject_types: [concept]
+    object_types: [concept]
+"""
+
+GRAPH_CONCEPT_PAGE = """---
+type: concept
+title: "\u94fe\u5f0f\u6cd5\u5219"
+status: published
+tags: [deep-learning]
+sources: [evidence]
+created: 2026-09-05
+updated: 2026-09-05
+graph:
+  relationships:
+    - predicate: depends_on
+      object: concept:backpropagation
+      source: evidence
+      evidence: "\u94fe\u5f0f\u6cd5\u5219\u662f\u53cd\u5411\u4f20\u64ad\u7684\u524d\u63d0"
+      confidence: high
+      status: current
+---
+
+# \u94fe\u5f0f\u6cd5\u5219
+
+\u53c2\u89c1 [[backpropagation]] \u4e0e [[evidence]]\u3002
 """
 
 
@@ -152,6 +188,61 @@ class AgentWikiTestCase(unittest.TestCase):
             publish(config, "concepts/human-note.md")
         text = (self.root / "wiki" / "concepts" / "human-note.md").read_text(encoding="utf-8")
         self.assertEqual(parse(text).values["status"], "review")
+
+
+    def test_stats_agrees_with_lint_about_what_counts_as_a_page(self) -> None:
+        concept = self.root / "wiki" / "concepts" / "backpropagation.md"
+        concept.write_text(CONCEPT_PAGE, encoding="utf-8")
+        config = resolve_target(self.root)
+
+        result = stats(config)
+        # index.md / log.md / SCHEMA.md 不是内容页,stats 与 lint 必须口径一致。
+        self.assertEqual(result.pages, 2)
+        self.assertEqual(dict(result.by_type)["concept"], 1)
+        self.assertEqual(dict(result.by_directory)["concepts"], 1)
+        self.assertGreater(result.links, 0)
+        self.assertEqual(result.index_lines, (config.wiki_root / "index.md").read_text(
+            encoding="utf-8").count("\n") + 1)
+
+    def test_graph_extract_is_reproducible_and_lint_reads_the_same_edges(self) -> None:
+        try:
+            from agent_wiki.graph import compile_graph, finding_count, graph_lint
+        except Exception as exc:  # pragma: no cover - only without the graph extra
+            self.skipTest(f"graph extra unavailable: {exc}")
+
+        wiki = self.root / "wiki"
+        (wiki / "concepts").mkdir(parents=True, exist_ok=True)
+        (wiki / "concepts" / "backpropagation.md").write_text(CONCEPT_PAGE, encoding="utf-8")
+        (wiki / "concepts" / "chain-rule.md").write_text(GRAPH_CONCEPT_PAGE, encoding="utf-8")
+        (wiki / "graph").mkdir(exist_ok=True)
+        (wiki / "graph" / "ontology.yaml").write_text(GRAPH_ONTOLOGY, encoding="utf-8")
+
+        first = compile_graph(wiki)
+        nodes_text = (wiki / "graph" / "nodes.jsonl").read_text(encoding="utf-8")
+        edges_text = (wiki / "graph" / "edges.jsonl").read_text(encoding="utf-8")
+        self.assertEqual(first["nodes"], 3)
+        self.assertIn("depends_on", first["by_predicate"])
+
+        # 图是可删除重建的投影:删掉再跑,产物必须逐字节一致。
+        for name in ("nodes.jsonl", "edges.jsonl", "graph.sqlite", "graph.graphml"):
+            (wiki / "graph" / name).unlink()
+        second = compile_graph(wiki)
+        self.assertEqual(first, second)
+        self.assertEqual(nodes_text, (wiki / "graph" / "nodes.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(edges_text, (wiki / "graph" / "edges.jsonl").read_text(encoding="utf-8"))
+
+        findings = graph_lint(wiki)
+        self.assertEqual(finding_count(findings), 0)
+        self.assertEqual(findings["summary"]["nodes"], 3)
+
+    def test_graph_lint_refuses_a_pre_graph_wiki_instead_of_inventing_an_ontology(self) -> None:
+        try:
+            from agent_wiki.graph import graph_lint
+        except Exception as exc:  # pragma: no cover - only without the graph extra
+            self.skipTest(f"graph extra unavailable: {exc}")
+
+        with self.assertRaisesRegex(FileNotFoundError, "pre-graph"):
+            graph_lint(self.root / "wiki")
 
     def test_doctor_requires_canonical_files_to_be_tracked(self) -> None:
         config = resolve_target(self.root)
