@@ -87,8 +87,8 @@ def lint(config: WikiConfig) -> list[Finding]:
         required = list(config.required_frontmatter)
         if page.page_type == "source":
             required.extend(config.source_required_frontmatter)
-        elif page.page_type not in {"(unset)", "source"}:
-            required.append("sources")
+        elif page.page_type != "(unset)":
+            required.extend(config.non_source_required_frontmatter)
         missing = _missing_fields(page, required)
         if missing:
             findings.append(
@@ -100,6 +100,20 @@ def lint(config: WikiConfig) -> list[Finding]:
                     f"missing required frontmatter: {', '.join(sorted(set(missing)))}",
                 )
             )
+
+        if page.page_type == "source" and config.source_one_of_frontmatter:
+            groups = config.source_one_of_frontmatter
+            if not any(not _missing_fields(page, group) for group in groups):
+                options = " | ".join("+".join(group) for group in groups)
+                findings.append(
+                    Finding(
+                        "error",
+                        "missing-alternative",
+                        config.wiki_root,
+                        page.path,
+                        f"source page needs one complete group of: {options}",
+                    )
+                )
 
         status = page.metadata.get("status")
         if status and str(status) not in config.status_values:

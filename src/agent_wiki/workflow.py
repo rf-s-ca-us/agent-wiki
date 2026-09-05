@@ -42,7 +42,7 @@ def _atomic_write(path: Path, content: str) -> None:
             temporary.unlink()
 
 
-def _safe_destination(config: WikiConfig, relative_path: str | Path) -> Path:
+def _safe_destination(config: WikiConfig, relative_path: str | Path, *, must_exist: bool = False) -> Path:
     relative = Path(relative_path)
     if relative.is_absolute() or ".." in relative.parts:
         raise ValueError("proposal destination must be a relative path inside the wiki")
@@ -51,7 +51,10 @@ def _safe_destination(config: WikiConfig, relative_path: str | Path) -> Path:
     if not relative.parts or relative.parts[0] not in config.content_directories:
         allowed = ", ".join(config.content_directories)
         raise ValueError(f"proposal destination must start with one of: {allowed}")
-    return config.wiki_root / relative
+    target = config.wiki_root / relative
+    if must_exist and not target.is_file():
+        raise ValueError(f"page does not exist: {target}")
+    return target
 
 
 def propose(config: WikiConfig, draft: str | Path, destination: str | Path) -> Transition:
@@ -86,6 +89,32 @@ def propose(config: WikiConfig, draft: str | Path, destination: str | Path) -> T
 
     _atomic_write(target, updated)
     return Transition(target, str(parsed.values.get("status")) if parsed.values.get("status") else None, "review")
+
+
+def review(config: WikiConfig, relative_path: str | Path) -> Transition:
+    """Move an existing page back to `review` after a surgical edit.
+
+    Deliberately narrow: it rewrites one frontmatter scalar and never touches
+    the body. `propose` replaces a whole file, so using it on an existing page
+    would silently discard human edits — that is why it refuses to overwrite.
+    """
+    target = _safe_destination(config, relative_path, must_exist=True)
+    text = target.read_text(encoding="utf-8")
+    parsed = parse(text)
+    if not parsed.present or parsed.malformed:
+        raise ValueError(f"page has no usable frontmatter: {target}")
+
+    previous = str(parsed.values.get("status")) if parsed.values.get("status") else None
+    if previous == "review":
+        raise ValueError(f"page is already in review: {target}")
+    if "review" not in config.status_values:
+        raise ValueError("this repository does not declare a 'review' status")
+
+    updated = set_scalar(text, "status", "review")
+    if parse(updated).body != parsed.body:
+        raise ValueError("refusing to write: the body would change")
+    _atomic_write(target, updated)
+    return Transition(target, previous, "review")
 
 
 def publish(config: WikiConfig, relative_path: str | Path) -> Transition:

@@ -14,7 +14,7 @@ from agent_wiki.lint import lint, suggest_pages, summary
 from agent_wiki.search import backlinks, search, top_linked
 from agent_wiki.status import wiki_status
 from agent_wiki.stats import stats
-from agent_wiki.workflow import propose, publish
+from agent_wiki.workflow import propose, publish, review
 from scripts.install_skill import install
 
 
@@ -243,6 +243,46 @@ class AgentWikiTestCase(unittest.TestCase):
 
         with self.assertRaisesRegex(FileNotFoundError, "pre-graph"):
             graph_lint(self.root / "wiki")
+
+    def test_source_one_of_groups_accept_either_shape(self) -> None:
+        config_path = self.root / CONFIG_NAME
+        payload = json.loads(config_path.read_text(encoding="utf-8"))
+        payload["source_required_frontmatter"] = ["ingested"]
+        payload["source_one_of_frontmatter"] = [["raw"], ["url", "retrieved"]]
+        config_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        page = self.root / "wiki" / "sources" / "url-only.md"
+        base = ('---\ntype: source\ntitle: "URL"\nstatus: published\ntags: [t]\n'
+                "ingested: 2026-09-05\ncreated: 2026-09-05\nupdated: 2026-09-05\n{extra}---\n\n"
+                "# URL\n\n参见 [[evidence]]。\n")
+
+        # url + retrieved 齐全 → 通过;两组都不齐 → 报 missing-alternative。
+        page.write_text(base.format(extra="url: https://example.com\nretrieved: 2026-09-05\n"),
+                        encoding="utf-8")
+        codes = {item.code for item in lint(resolve_target(self.root))}
+        self.assertNotIn("missing-alternative", codes)
+
+        page.write_text(base.format(extra="url: https://example.com\n"), encoding="utf-8")
+        codes = {item.code for item in lint(resolve_target(self.root))}
+        self.assertIn("missing-alternative", codes)
+
+    def test_review_moves_status_without_touching_the_body(self) -> None:
+        page = self.root / "wiki" / "concepts" / "backpropagation.md"
+        page.write_text(CONCEPT_PAGE.replace("status: review", "status: published"), encoding="utf-8")
+        config = resolve_target(self.root)
+
+        before_body = parse(page.read_text(encoding="utf-8")).body
+        result = review(config, "concepts/backpropagation.md")
+        self.assertEqual((result.previous_status, result.status), ("published", "review"))
+        after = parse(page.read_text(encoding="utf-8"))
+        self.assertEqual(after.values["status"], "review")
+        self.assertEqual(after.body, before_body)
+
+        # 已在 review 的页面拒绝重复转移;不存在的页面不创建。
+        with self.assertRaisesRegex(ValueError, "already in review"):
+            review(config, "concepts/backpropagation.md")
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            review(config, "concepts/nothing-here.md")
 
     def test_init_can_seed_the_graph_layer_and_it_lints_clean(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

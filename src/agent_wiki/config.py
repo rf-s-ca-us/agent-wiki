@@ -40,6 +40,10 @@ class WikiConfig:
     schema_version: int = CONFIG_VERSION
     required_frontmatter: tuple[str, ...] = ("type", "title", "tags", "created", "updated")
     source_required_frontmatter: tuple[str, ...] = ("raw", "ingested")
+    # source 页至少要满足其中一组(整组齐全)。空 = 不做这项检查。
+    source_one_of_frontmatter: tuple[tuple[str, ...], ...] = ()
+    # 非 source 页的必填。默认 ("sources",):知识必须能指回某份原始资料。
+    non_source_required_frontmatter: tuple[str, ...] = ("sources",)
     status_values: tuple[str, ...] = ("inbox", "review", "published", "stale")
     content_directories: tuple[str, ...] = ("sources", "entities", "concepts", "synthesis")
     human_owned_sections: tuple[HumanOwnedSection, ...] = field(default_factory=tuple)
@@ -59,6 +63,8 @@ class WikiConfig:
             "config_path": str(self.config_path) if self.config_path else None,
             "required_frontmatter": list(self.required_frontmatter),
             "source_required_frontmatter": list(self.source_required_frontmatter),
+            "source_one_of_frontmatter": [list(group) for group in self.source_one_of_frontmatter],
+            "non_source_required_frontmatter": list(self.non_source_required_frontmatter),
             "status_values": list(self.status_values),
             "content_directories": list(self.content_directories),
             "human_owned_sections": [
@@ -82,6 +88,8 @@ def default_config_document(wiki_dir: str = "wiki", raw_dir: str = "raw") -> dic
         "raw_dir": raw_dir,
         "required_frontmatter": ["type", "title", "status", "tags", "created", "updated"],
         "source_required_frontmatter": ["raw", "ingested"],
+        "source_one_of_frontmatter": [],
+        "non_source_required_frontmatter": ["sources"],
         "status_values": ["inbox", "review", "published", "stale"],
         "content_directories": ["sources", "entities", "concepts", "synthesis"],
         "human_owned_sections": [],
@@ -134,6 +142,14 @@ def load_config(path: Path) -> WikiConfig:
         required_frontmatter=tuple(payload.get("required_frontmatter", WikiConfig.required_frontmatter)),
         source_required_frontmatter=tuple(
             payload.get("source_required_frontmatter", WikiConfig.source_required_frontmatter)
+        ),
+        source_one_of_frontmatter=tuple(
+            tuple(str(field) for field in group)
+            for group in payload.get("source_one_of_frontmatter", ())
+            if group
+        ),
+        non_source_required_frontmatter=tuple(
+            payload.get("non_source_required_frontmatter", WikiConfig.non_source_required_frontmatter)
         ),
         status_values=tuple(payload.get("status_values", WikiConfig.status_values)),
         content_directories=tuple(payload.get("content_directories", WikiConfig.content_directories)),

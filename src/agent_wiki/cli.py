@@ -16,7 +16,7 @@ from .lint import lint, suggest_pages, summary
 from .search import backlinks, search, top_linked
 from .stats import render as render_stats, stats
 from .status import wiki_status
-from .workflow import propose, publish
+from .workflow import propose, publish, review
 
 
 def _json(value: object) -> None:
@@ -251,6 +251,13 @@ def _cmd_propose(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_review(args: argparse.Namespace) -> int:
+    config = resolve_target(args.target)
+    result = review(config, args.page)
+    print(f"Back to review: {result.path}")
+    return 0
+
+
 def _cmd_publish(args: argparse.Namespace) -> int:
     config = resolve_target(args.target)
     result = publish(config, args.page)
@@ -381,6 +388,13 @@ def build_parser() -> argparse.ArgumentParser:
     propose_parser.add_argument("--target", default=".", help="Wiki project or wiki directory.")
     propose_parser.set_defaults(func=_cmd_propose)
 
+    review_parser = subparsers.add_parser(
+        "review", help="Send an edited page back to review (frontmatter only; never touches the body)."
+    )
+    review_parser.add_argument("page", help="Relative path such as concepts/example.md.")
+    review_parser.add_argument("--target", default=".", help="Wiki project or wiki directory.")
+    review_parser.set_defaults(func=_cmd_review)
+
     publish_parser = subparsers.add_parser("publish", help="Publish one reviewed page after validation.")
     publish_parser.add_argument("page", help="Relative path such as concepts/example.md.")
     publish_parser.add_argument("--target", default=".", help="Wiki project or wiki directory.")
@@ -397,7 +411,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    # argparse 的 nargs="*" 位置参数遇到前面的可选参数就不再收尾部实参,
+    # 于是 `search "q" --top 5 <path>` 里的 <path> 会被判成 unrecognized。
+    # parse_intermixed_args 不支持 subparser,所以把尾部的非 flag 残余收回 paths;
+    # 真正的未知 flag 仍旧报错。
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        stray_flags = [item for item in extra if item.startswith("-")]
+        if stray_flags or not hasattr(args, "paths"):
+            parser.error(f"unrecognized arguments: {' '.join(extra)}")
+        args.paths = list(args.paths) + extra
     try:
         return int(args.func(args))
     except (OSError, ValueError) as exc:
