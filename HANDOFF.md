@@ -5,11 +5,17 @@
 
 ## 0. 一句话状态
 
-`agent-wiki` 的第一个可执行版本和 `reading-notes` 人类审核试点已经完成并形成
-本地 commit；CLI 与三套 Agent Skill 已安装。当前卡在一个需要用户拍板的事项：
-**根 `ai-workspace/wiki` 是否直接纳入现有 `ai-workspace` Git**。
+`agent-wiki` 的第一个可执行版本、`reading-notes` 人类审核试点，以及根 Wiki 的
+Git 归属问题，都已完成并形成本地 commit；CLI 与三套 Agent Skill 已安装。
 
-所有 commit 均未 push。
+用户已拍板：根 `wiki/` 与 `raw/` **不进现有 `ai-workspace` 仓**，改为独立数据仓
+`workspace-wiki`（按 `dl-lab` 的既有约定：嵌套在工作区目录下、独立远端、被根仓
+白名单 `.gitignore` 自动忽略）。迁移已完成，`doctor` 的 9 条 `ignored-canonical`
+已清零。
+
+当前下一步是第 6.2 节：dl-lab 与 soc 的兼容接入。
+
+所有 commit 均未 push。`workspace-wiki` 的远端尚未创建。
 
 ## 1. 阅读顺序
 
@@ -63,11 +69,14 @@ Claude Code / Codex / Hermes
 
 路径：`/home/rf_s/ai-workspace/agent-wiki`
 
-本地 root commit：
+本地 commit：
 
 ```text
 eb6ce62 init: 建立 agent-wiki 本地优先中间件
+5cb2b82 docs: 交接 agent-wiki 实施与迁移状态
 ```
+
+（本文件后续更新会再加 commit，以实际 `git log` 为准。）
 
 实现的命令：
 
@@ -196,8 +205,10 @@ Git doctor、proposal/publish、human placeholder 回滚、三 Agent 安装器�
 dl-lab/llmwiki/wiki       8 pages   compatibility
 reading-notes/wiki       33 pages   configured
 soc/knowledge/wiki        0 pages   compatibility
-ai-workspace/wiki         4 pages   compatibility
+workspace-wiki/wiki       4 pages   configured
 ```
+
+（最后一行原为 `ai-workspace/wiki … compatibility`，见 6.1 的迁移。）
 
 代表性搜索：
 
@@ -210,11 +221,11 @@ ai-workspace/wiki         4 pages   compatibility
 - dl-lab：0 error / 0 warning。
 - reading-notes：0 error / 0 warning / 1 expected human-action notice。
 - soc：0 error / 1 warning，缺 `SCHEMA.md`。
-- 根 Wiki：兼容 lint 0 error / 0 warning。
+- 根 Wiki：lint 0 error / 0 warning（迁入 `workspace-wiki` 后仍为 0/0/0）。
 
-### 4.4 doctor 找到的硬问题
+### 4.4 doctor 找到的硬问题（已在 6.1 修掉）
 
-根 Wiki 的下列 canonical 文件被根 `.gitignore` 忽略：
+根 Wiki 的下列 canonical 文件曾被根 `.gitignore` 忽略：
 
 ```text
 raw/lark-hermes-no-inbound-debug-2026-08-24.md
@@ -228,8 +239,10 @@ wiki/sources/lark-hermes-debug-2026-08-24.md
 wiki/graph/ontology.yaml
 ```
 
-这意味着这些文件当前没有 Git 历史，是与用户“稳定可控”目标冲突的唯一硬性数据问题。
-reading-notes 在本地 commit 后 `doctor` 已显示 canonical files covered by Git。
+这意味着这些文件当时没有 Git 历史，是与用户“稳定可控”目标冲突的唯一硬性数据问题。
+现已随 `workspace-wiki` 独立成仓解决：`agent-wiki doctor workspace-wiki` 的 9 条
+`ignored-canonical` 全部清零，只余 `no-origin`（远端未建）。
+reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered by Git。
 
 注意：当前 `doctor` 检查 tracked/ignored/origin 是否存在，不检查 commit 是否已经 push。
 
@@ -237,33 +250,51 @@ reading-notes 在本地 commit 后 `doctor` 已显示 canonical files covered by
 
 | 仓库 | 状态 | 本地 commit | 是否 push |
 |---|---|---|---|
-| `agent-wiki` | `main`，工作树在写本 HANDOFF 前干净；remote 为空所以显示 `[gone]` | `eb6ce62` | 否 |
+| `agent-wiki` | `main`，remote 为空所以显示 `[gone]` | `eb6ce62` `5cb2b82` … | 否 |
 | `reading-notes` | `main...origin/main [ahead 1]`，干净 | `0084edd` | 否 |
-| `ai-workspace` | `main...origin/main [ahead 3]`，三个 archive 目录 untracked | `e057d6c` 等 | 否 |
+| `ai-workspace` | `main...origin/main [ahead 4]`，三个 archive 目录 untracked | `bd298cf` 等 | 否 |
+| `workspace-wiki` | `main`，工作树干净；**尚无 remote** | `d4e0fdf` | 否 |
 | `dl-lab/llmwiki` | detached HEAD，指向 `612bd0c` | 无本轮改动 | — |
 | `soc/knowledge` | detached HEAD，指向 `c58b199` | 无本轮改动 | — |
 
-本交接文件创建后会让 `agent-wiki` 出现新改动；若形成 commit，以实际 `git log` 为准。
+本交接文件每次更新都会让 `agent-wiki` 出现新改动；若形成 commit，以实际 `git log` 为准。
 
 ## 6. 下一步，按顺序
 
-### 6.1 先问用户一个问题
+### 6.1 根 Wiki 归属，已完成
 
-上一位 Agent 已向用户推荐：
+用户否决了"纳入现有 `ai-workspace` 仓"的推荐，选择新建独立数据仓。已落地：
 
-> 将根 `wiki/`、相关 `raw/` 和 `wiki/graph/ontology.yaml` 直接纳入现有
-> `ai-workspace` Git，不再新建数据仓。
+```text
+/home/rf_s/ai-workspace/workspace-wiki
+  d4e0fdf init: 工作区级 Wiki 独立成仓
+```
 
-用户尚未回答。先取得明确同意，因为这会改变根仓的隐私/跟踪边界。
-不要同时抛出多个决策题。
+- `wiki/` 与 `raw/` 原样迁入，内容一个字未改；`raw/assets/` 是空目录，Git 不跟踪。
+- `.agent-wiki.json`：`required_frontmatter` 不含 `status`，`source_required_frontmatter`
+  留空 —— 4 个历史页用 `sources:` 而非 `raw:`/`ingested:`。**没有**为了绿灯批量补
+  status；状态迁移仍是待办的、需单独审查的一步。
+- `wiki/review.base` 从 reading-notes 复制。
+- `wiki/graph/` 的 `sqlite`/`graphml` 继续按 `graph/.gitignore` 视作可重建投影，
+  `nodes.jsonl`/`edges.jsonl`/`ontology.yaml` 入库。
+- 根仓白名单 `.gitignore` 是 `/*` + 少数放行，`workspace-wiki/` 自动被忽略，
+  **没有改动 `.gitignore`**。
 
-若用户同意：
+根仓同批回填了全部指向旧路径的引用（`bd298cf`）——这类引用落空不报错，只是那一步
+静默什么都不做：
 
-1. 精确修改根 `.gitignore` 白名单，只放行上述 canonical 文件或明确目录。
-2. 添加根 `.agent-wiki.json`；不要强迫 4 个历史页补 status。
-3. 添加根 `wiki/review.base`。
-4. `agent-wiki lint`、`status`、`doctor`。
-5. 明确列文件 `git add`，不要 `git add .` 或 `git add -A`。
+- `.claude/commands/wiki/{query,lint,ingest,graph,stats,upgrade}.md`
+- `.claude/plugins/ai-workspace/skills/workspace/references/wiki.md` 与
+  `references/workflows/think.md`
+- `CLAUDE.md`（新增项目指引一条）、`README.md`（结构树）
+
+`wiki_search.py` 默认读 `./wiki`，已在文档里补 `--wiki` 显式指定；
+`upgrade.md` 里的 `init_wiki.py .` 会在根仓重新长出一个空 `wiki/`，已改为指向
+`workspace-wiki`。`init.md` 中描述"新建 wiki 默认布局"的 `wiki/` `raw/` 是通用说明，
+保持原样。
+
+剩余一项：`workspace-wiki` 的 GitHub 远端尚未创建，`doctor` 会持续报 `no-origin`
+警告。建远端属对外动作，需用户明确指示。
 
 ### 6.2 完成其余 Wiki 的兼容接入
 
@@ -312,7 +343,10 @@ Hermes 也自带一个名为 `llm-wiki` 的 builtin skill。新项目使用独�
 
 - `agent-wiki` 当前全部本地 commit；remote 现在仍是空仓。
 - `reading-notes` 的 `0084edd`。
-- 后续用户批准的根仓/子模块 commit。
+- `ai-workspace` 的 `bd298cf` 等 4 个本地 commit。
+- `workspace-wiki` 的 `d4e0fdf`；该仓**远端还没建**，push 前需先由用户确认仓名与
+  可见性（建议 `git@github.com:rf-s-ca-us/workspace-wiki.git`，私有）。
+- 后续用户批准的子模块 commit。
 
 ## 7. 已知限制，不要误报成完成
 
