@@ -10,8 +10,8 @@ from agent_wiki.config import CONFIG_NAME, discover, load_config, resolve_target
 from agent_wiki.doctor import doctor
 from agent_wiki.frontmatter import parse, set_scalar
 from agent_wiki.initializer import initialize
-from agent_wiki.lint import lint, summary
-from agent_wiki.search import search
+from agent_wiki.lint import lint, suggest_pages, summary
+from agent_wiki.search import backlinks, search, top_linked
 from agent_wiki.status import wiki_status
 from agent_wiki.stats import stats
 from agent_wiki.workflow import propose, publish
@@ -243,6 +243,56 @@ class AgentWikiTestCase(unittest.TestCase):
 
         with self.assertRaisesRegex(FileNotFoundError, "pre-graph"):
             graph_lint(self.root / "wiki")
+
+    def test_init_can_seed_the_graph_layer_and_it_lints_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            initialize(root, graph=True)
+            graph_root = root / "wiki" / "graph"
+            # ontology 是 canonical;sqlite/graphml 是可重建投影,种子里就该被 ignore。
+            self.assertTrue((graph_root / "ontology.yaml").is_file())
+            self.assertTrue((graph_root / "README.md").is_file())
+            self.assertIn("graph.sqlite", (graph_root / ".gitignore").read_text(encoding="utf-8"))
+
+            try:
+                from agent_wiki.graph import finding_count, graph_lint
+            except Exception as exc:  # pragma: no cover - only without the graph extra
+                self.skipTest(f"graph extra unavailable: {exc}")
+            self.assertEqual(finding_count(graph_lint(root / "wiki")), 0)
+
+        # 不带 --graph 时不种,graph 始终是可选层。
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            initialize(root)
+            self.assertFalse((root / "wiki" / "graph").exists())
+
+    def test_backlinks_and_hubs_use_resolved_wikilinks(self) -> None:
+        concept = self.root / "wiki" / "concepts" / "backpropagation.md"
+        concept.write_text(CONCEPT_PAGE, encoding="utf-8")
+        config = resolve_target(self.root)
+
+        inbound = backlinks([config], "evidence")
+        self.assertEqual([str(item.page.relative_path) for item in inbound],
+                         ["concepts/backpropagation.md"])
+        self.assertEqual(backlinks([config], "nonexistent"), [])
+        self.assertEqual(top_linked([config], 5), [("evidence", 1)])
+
+    def test_suggest_pages_only_proposes_and_respects_the_minimum(self) -> None:
+        config = resolve_target(self.root)
+        wiki = self.root / "wiki" / "concepts"
+        wiki.mkdir(parents=True, exist_ok=True)
+        for index in range(3):
+            (wiki / f"page-{index}.md").write_text(
+                "---\ntype: concept\ntitle: \"P\"\ntags: [t]\nsources: [evidence]\n"
+                "created: 2026-09-05\nupdated: 2026-09-05\n---\n\n"
+                "Gradient Descent shows up here. See [[evidence]].\n",
+                encoding="utf-8",
+            )
+        phrases = [item["phrase"] for item in suggest_pages(config, minimum=3)]
+        self.assertIn("Gradient Descent", phrases)
+        # 阈值以下不提议;它只提建议,永远不创建页面。
+        self.assertEqual(suggest_pages(config, minimum=4), [])
+        self.assertFalse((wiki / "gradient-descent.md").exists())
 
     def test_doctor_requires_canonical_files_to_be_tracked(self) -> None:
         config = resolve_target(self.root)

@@ -12,8 +12,8 @@ from . import __version__
 from .config import WikiConfig, discover, resolve_target, unique_configs
 from .doctor import doctor
 from .initializer import initialize
-from .lint import lint, summary
-from .search import search
+from .lint import lint, suggest_pages, summary
+from .search import backlinks, search, top_linked
 from .stats import render as render_stats, stats
 from .status import wiki_status
 from .workflow import propose, publish
@@ -32,7 +32,8 @@ def _configs(paths: Sequence[str], recursive: bool) -> list[WikiConfig]:
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
-    result = initialize(args.path, wiki_dir=args.wiki_dir, raw_dir=args.raw_dir, obsidian=args.obsidian)
+    result = initialize(args.path, wiki_dir=args.wiki_dir, raw_dir=args.raw_dir,
+                        obsidian=args.obsidian, graph=args.graph)
     print(f"Initialized agent-wiki project: {result.project_root}")
     for path in result.created:
         print(f"  created  {path.relative_to(result.project_root)}")
@@ -85,12 +86,49 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             for item in record["findings"]:
                 print(f"  {item['severity'].upper():7} {item['code']:24} {item['path']}: {item['message']}")
 
+    if getattr(args, "suggest_pages", False):
+        for config in configs:
+            candidates = suggest_pages(config, args.suggest_min)
+            if not candidates:
+                print(f"{config.wiki_root}: no recurring phrase lacks a page.")
+                continue
+            print(f"{config.wiki_root}: {len(candidates)} phrase(s) worth a page")
+            for item in candidates:
+                print(f"  {item['page_count']:5d}  {item['phrase']}  ({', '.join(item['pages'])})")
+
     if total_errors or (args.strict and total_warnings):
         return 1
     return 0
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
+    configs = _configs(args.paths, args.recursive)
+    if args.backlinks:
+        results = backlinks(configs, args.backlinks)
+        if args.json:
+            _json([item.as_dict() for item in results])
+        elif not results:
+            print(f"No pages link to [[{args.backlinks}]].")
+        else:
+            print(f"Pages linking to [[{args.backlinks}]] ({len(results)}):")
+            for item in results:
+                print(f"  {item.page.title}  ({item.page.relative_path})")
+        return 0
+    if args.top_linked:
+        hubs = top_linked(configs, args.top_linked)
+        if args.json:
+            _json([{"slug": slug, "inbound": count} for slug, count in hubs])
+        elif not hubs:
+            print("No wiki links found.")
+        else:
+            print(f"Top {len(hubs)} most-linked-to pages (hubs):")
+            for slug, count in hubs:
+                print(f"  {count:5d}  [[{slug}]]")
+        return 0
+    return _cmd_search_bm25(args)
+
+
+def _cmd_search_bm25(args: argparse.Namespace) -> int:
     configs = _configs(args.paths, args.recursive)
     since = None
     if args.since:
@@ -258,6 +296,8 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--wiki-dir", default="wiki")
     init_parser.add_argument("--raw-dir", default="raw")
     init_parser.add_argument("--obsidian", action="store_true", help="Create an Obsidian review Base.")
+    init_parser.add_argument("--graph", action="store_true",
+                             help="Also seed the optional typed-graph layer (ontology + README + .gitignore).")
     init_parser.set_defaults(func=_cmd_init)
 
     discover_parser = subparsers.add_parser("discover", help="Find wiki roots below a directory.")
@@ -270,6 +310,10 @@ def build_parser() -> argparse.ArgumentParser:
     lint_parser.add_argument("--recursive", action="store_true", help="Discover every wiki below each path.")
     lint_parser.add_argument("--strict", action="store_true", help="Treat warnings as a failing result.")
     lint_parser.add_argument("--json", action="store_true")
+    lint_parser.add_argument("--suggest-pages", dest="suggest_pages", action="store_true",
+                             help="Also surface recurring phrases that lack a page.")
+    lint_parser.add_argument("--suggest-min", dest="suggest_min", type=int, default=5,
+                             help="Minimum pages a phrase must appear in (default: 5).")
     lint_parser.set_defaults(func=_cmd_lint)
 
     search_parser = subparsers.add_parser("search", help="BM25 search across one or more wikis.")
@@ -281,6 +325,9 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument("--tag", action="append", default=[])
     search_parser.add_argument("--since")
     search_parser.add_argument("--json", action="store_true")
+    search_parser.add_argument("--backlinks", help="List pages linking to this slug; ignores the query.")
+    search_parser.add_argument("--top-linked", dest="top_linked", type=int,
+                               help="Show the N most-linked-to pages; ignores the query.")
     search_parser.set_defaults(func=_cmd_search)
 
     status_parser = subparsers.add_parser("status", help="Show review and human-action queues.")

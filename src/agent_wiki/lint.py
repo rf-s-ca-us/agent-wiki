@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,11 @@ from typing import Iterable
 
 from .config import WikiConfig
 from .pages import Page, scan_pages
+
+# 连续 2-4 个首字母大写的词。只对拉丁文生效 —— CJK 正文里不会命中,
+# 这是继承自旧实现的已知限制,不是本次引入的。
+CAPITALIZED_PHRASE_RE = re.compile(r"\b((?:[A-Z][a-zA-Z0-9]+(?:\s+|-)){1,3}[A-Z][a-zA-Z0-9]+)\b")
+SUGGEST_STOP_WORDS = {"Section", "Where", "Sources", "Tags", "Type", "Title"}
 
 
 @dataclass(frozen=True)
@@ -193,3 +199,30 @@ def lint(config: WikiConfig) -> list[Finding]:
 def summary(findings: Iterable[Finding]) -> dict[str, int]:
     counts = Counter(item.severity for item in findings)
     return {"errors": counts["error"], "warnings": counts["warning"], "notices": counts["notice"]}
+
+
+def suggest_pages(config: WikiConfig, minimum: int = 5) -> list[dict[str, object]]:
+    """Capitalized phrases that appear across many pages but have no page.
+
+    A gap-finder, not a lint rule: it proposes candidates for the human to
+    judge and never creates anything.
+    """
+    pages, _ = scan_pages(config)
+    phrase_pages: dict[str, set[str]] = defaultdict(set)
+    for page in pages:
+        for match in CAPITALIZED_PHRASE_RE.finditer(page.frontmatter.body):
+            phrase_pages[match.group(1).strip()].add(page.slug)
+
+    titles = {str(page.metadata.get("title", "")).lower() for page in pages}
+    slugs = {page.slug.lower().replace("-", " ") for page in pages}
+
+    candidates = [
+        {"phrase": phrase, "page_count": len(owners), "pages": sorted(owners)[:5]}
+        for phrase, owners in phrase_pages.items()
+        if len(owners) >= minimum
+        and phrase.lower() not in titles
+        and phrase.lower() not in slugs
+        and phrase.split()[0] not in SUGGEST_STOP_WORDS
+    ]
+    candidates.sort(key=lambda item: (-item["page_count"], item["phrase"]))
+    return candidates

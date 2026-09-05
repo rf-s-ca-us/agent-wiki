@@ -123,12 +123,28 @@ class InitResult:
     skipped: tuple[Path, ...]
 
 
+def _graph_seeds(wiki_root: Path) -> dict[Path, str]:
+    """Graph-layer seeds, copied verbatim from packaged assets.
+
+    Only `ontology.yaml` is canonical; nodes/edges/sqlite/graphml are
+    regenerable and the seeded .gitignore keeps the binary ones out of Git.
+    """
+    assets = Path(__file__).resolve().parent / "assets"
+    graph_root = wiki_root / "graph"
+    return {
+        graph_root / "ontology.yaml": (assets / "ontology.yaml").read_text(encoding="utf-8"),
+        graph_root / "README.md": (assets / "graph_README.md").read_text(encoding="utf-8"),
+        graph_root / ".gitignore": (assets / "graph_gitignore").read_text(encoding="utf-8"),
+    }
+
+
 def initialize(
     project_root: str | Path,
     *,
     wiki_dir: str = "wiki",
     raw_dir: str = "raw",
     obsidian: bool = False,
+    graph: bool = False,
 ) -> InitResult:
     root = Path(project_root).expanduser().resolve()
     for field_name, value in (("wiki_dir", wiki_dir), ("raw_dir", raw_dir)):
@@ -163,6 +179,8 @@ def initialize(
     }
     if obsidian:
         files[wiki_root / "review.base"] = REVIEW_BASE
+    if graph:
+        files.update(_graph_seeds(wiki_root))
 
     directories = [
         root,
@@ -170,6 +188,7 @@ def initialize(
         raw_root,
         raw_root / "assets",
         *(wiki_root / name for name in ("sources", "entities", "concepts", "synthesis")),
+        *([wiki_root / "graph"] if graph else []),
     ]
     for directory in directories:
         directory.mkdir(parents=True, exist_ok=True)

@@ -40,6 +40,31 @@ Use the `agent-wiki` CLI and the repository's Markdown files. The repository's
 For updates to existing pages, make a surgical edit, set `status: review`, and
 preserve prior sourced nuance. Never replace an existing page through `propose`.
 
+## Graph (optional)
+
+Only when the wiki has `graph/ontology.yaml`; a pre-graph wiki is a no-op, never
+a reason to seed one uninvited. Needs the `graph` extra (`pip install
+'agent-wiki[graph]'`).
+
+1. `agent-wiki graph lint --target <project>` first — it validates typed edges
+   and never edits.
+2. `agent-wiki graph extract --target <project>` recompiles
+   `nodes.jsonl` / `edges.jsonl` / `graph.sqlite` / `graph.graphml`.
+3. `agent-wiki graph neighbors|edges|path|facts` navigates the compiled graph.
+
+A typed edge needs an explicit source and an evidence quote. Never emit one
+inferred from training data. Cite the wiki pages an edge points at, not the
+graph rows.
+
+## Survey
+
+- `agent-wiki stats <scope>` — size, shape, link density, scaling thresholds.
+- `agent-wiki search "" <scope> --backlinks <slug>` — what links to a page.
+- `agent-wiki search "" <scope> --top-linked N` — the hubs.
+- `agent-wiki lint <scope> --suggest-pages` — recurring phrases lacking a page.
+
+Paths come before flags; `agent-wiki search "q" --top 5 <path>` will not parse.
+
 ## Publish
 
 Publishing is a human approval action. Do not run `agent-wiki publish` unless
@@ -56,4 +81,13 @@ section.
 - Never fill a human-owned section, even when the likely answer seems obvious.
 - Use Git diff and history as the review and rollback mechanism.
 
-Read `references/workflow.md` for status transitions and failure handling.
+## References
+
+- `workflow.md` — status transitions and failure handling.
+- `page-conventions.md` — frontmatter, wikilinks, sizing, naming, hedging.
+- `ingest-workflow.md` / `query-workflow.md` / `lint-workflow.md` — the long form
+  of the three operations above.
+- `graph-workflow.md` — typed-edge schema, ontology, when an edge beats a link.
+- `scaling-playbook.md` — what to do at 150 / 300 / 500 / 1,000 pages.
+- `agent-memory-integration.md` — which memory file each agent reads, and the
+  pointer stanza to put there.

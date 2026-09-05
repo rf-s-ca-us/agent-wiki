@@ -122,3 +122,42 @@ def search(
 
     scored.sort(key=lambda item: (-item.score, str(item.page.path)))
     return scored[:top]
+
+
+@dataclass(frozen=True)
+class LinkResult:
+    config: WikiConfig
+    page: Page
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "wiki": str(self.config.wiki_root),
+            "relative_path": str(self.page.relative_path),
+            "title": self.page.title,
+            "type": self.page.page_type,
+        }
+
+
+def backlinks(configs, slug: str) -> list[LinkResult]:
+    """Pages whose body links to `slug`.
+
+    Wiki links resolve by filename stem, so the slug is matched the same way
+    `lint` resolves them — grep would also match frontmatter and code blocks.
+    """
+    found: list[LinkResult] = []
+    for config in configs:
+        pages, _ = scan_pages(config)
+        for page in pages:
+            if slug in page.wikilinks:
+                found.append(LinkResult(config=config, page=page))
+    return found
+
+
+def top_linked(configs, limit: int = 10) -> list[tuple[str, int]]:
+    """Most-linked-to slugs across the given wikis (the hubs)."""
+    inbound: Counter[str] = Counter()
+    for config in configs:
+        pages, _ = scan_pages(config)
+        for page in pages:
+            inbound.update(page.wikilinks)
+    return inbound.most_common(limit)
