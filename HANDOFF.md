@@ -19,7 +19,8 @@ Git 归属问题，都已完成并形成本地 commit；CLI 与三套 Agent Skil
 当前下一步是第 6.3 节，但它的前提要先核实：`bin/ws` **在根仓里并不存在**，
 它是上一轮 workflow-rebuild-v2 计划过、从未建出来的文件。
 
-所有 commit 均未 push。`workspace-wiki` 的远端尚未创建。
+8 个仓的本轮 commit **已全部 push**，`doctor --recursive` 现在四套全 OK、零告警。
+`workspace-wiki` 的私有远端已建。
 
 ## 1. 阅读顺序
 
@@ -253,18 +254,29 @@ reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered
 
 ## 5. 当前 Git 状态
 
-| 仓库 | 状态 | 本地 commit | 是否 push |
-|---|---|---|---|
-| `agent-wiki` | `main`，remote 为空所以显示 `[gone]` | `eb6ce62` `5cb2b82` … | 否 |
-| `reading-notes` | `main...origin/main [ahead 1]`，干净 | `0084edd` | 否 |
-| `ai-workspace` | `main...origin/main [ahead 4]`，三个 archive 目录 untracked | `bd298cf` 等 | 否 |
-| `workspace-wiki` | `main`，工作树干净；**尚无 remote** | `d4e0fdf` | 否 |
-| `dl-lab` | `main...origin/main [ahead 2]`，干净 | `f7060e2` 等 | 否 |
-| `dl-lab/llmwiki`(dl-lab-docs) | **已切回 `main`**，干净 | `250c96e` | 否 |
-| `soc` | `main...origin/main [ahead 1]`，`docs/` untracked | `ce8e19d` | 否 |
-| `soc/knowledge`(soc-docs) | **已切回 `main`**，干净 | `db9e157` `ede6494` | 否 |
+本轮全部 commit 已 push，8 个仓工作树干净、与各自 `origin/main` 同步。
 
-本交接文件每次更新都会让 `agent-wiki` 出现新改动；若形成 commit，以实际 `git log` 为准。
+| 仓库 | 远端 | 本轮末端 commit |
+|---|---|---|
+| `agent-wiki` | `rf-s-ca-us/agent-wiki` | `352cdca`（空仓首推，本文件的更新会再加） |
+| `workspace-wiki` | `rf-s-ca-us/workspace-wiki`（本轮新建，私有） | `d4e0fdf` |
+| `ai-workspace` | `rf-s-ca-us/ai-workspace` | `bd298cf` |
+| `reading-notes` | `rf-s-ca-us/reading-notes` | `0084edd` |
+| `dl-lab` | `rf-s-ca-us/dl-lab` | `f7060e2` |
+| `dl-lab/llmwiki` | `rf-s-ca-us/dl-lab-docs` | `250c96e` |
+| `soc` | `rf-s-ca-us/soc` | `ce8e19d` |
+| `soc/knowledge` | `rf-s-ca-us/soc-docs` | `ede6494` |
+
+根仓 `archive/_workspace/` 下三个目录仍是 untracked，属已有用户工作，不要清理。
+
+两个文档仓都已从 detached HEAD 切回 `main`。push 顺序是硬的：文档仓先，父仓的
+gitlink 才有得指。
+
+注意：`gh repo create --source=. --push` 会把 remote 设成 HTTPS 并在那上面推失败
+（`Repository not found`）。本工作区所有仓统一走 SSH，建完仓要
+`git remote set-url origin git@github.com:…` 再 push。
+
+`doctor` 检查 tracked/ignored/origin 是否存在，**不检查 commit 是否已经 push**。
 
 ## 6. 下一步，按顺序
 
@@ -388,21 +400,13 @@ Hermes 也自带一个名为 `llm-wiki` 的 builtin skill。新项目使用独�
 - 新旧 lint/search 的代表性结果完成对比。
 - 用户确认旧入口可以退役。
 
-### 6.5 Push
+### 6.5 Push，已完成
 
-硬约束：用户尚未明确要求 push。不要自行 push。
+本轮 8 个仓全部 push 完毕，清单见第 5 节。`workspace-wiki` 的私有远端
+`git@github.com:rf-s-ca-us/workspace-wiki.git` 是本轮新建的。
 
-需要 push 时至少包括：
-
-- `agent-wiki` 当前全部本地 commit；remote 现在仍是空仓。
-- `reading-notes` 的 `0084edd`。
-- `ai-workspace` 的 `bd298cf` 等 4 个本地 commit。
-- `workspace-wiki` 的 `d4e0fdf`；该仓**远端还没建**，push 前需先由用户确认仓名与
-  可见性（建议 `git@github.com:rf-s-ca-us/workspace-wiki.git`，私有）。
-- `dl-lab-docs` 的 `250c96e`，然后才是 `dl-lab` 的 `f7060e2`。
-- `soc-docs` 的 `db9e157` `ede6494`，然后才是 `soc` 的 `ce8e19d`。
-
-双仓顺序是硬的：文档仓先 push，父仓的 gitlink 才有得指。
+往后仍是硬约束：**用户没明确说 push 就不要 push**，也不 amend / force push /
+`git reset --hard`。
 
 ## 7. 已知限制，不要误报成完成
 
