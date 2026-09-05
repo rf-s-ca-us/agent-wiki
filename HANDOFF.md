@@ -13,7 +13,11 @@ Git 归属问题，都已完成并形成本地 commit；CLI 与三套 Agent Skil
 白名单 `.gitignore` 自动忽略）。迁移已完成，`doctor` 的 9 条 `ignored-canonical`
 已清零。
 
-当前下一步是第 6.2 节：dl-lab 与 soc 的兼容接入。
+四套 Wiki 现在**全部**是 `configured`，`lint --recursive` 全绿，`doctor --recursive`
+只余 `workspace-wiki` 的 `no-origin`。
+
+当前下一步是第 6.3 节，但它的前提要先核实：`bin/ws` **在根仓里并不存在**，
+它是上一轮 workflow-rebuild-v2 计划过、从未建出来的文件。
 
 所有 commit 均未 push。`workspace-wiki` 的远端尚未创建。
 
@@ -202,13 +206,14 @@ Git doctor、proposal/publish、human placeholder 回滚、三 Agent 安装器�
 ### 4.3 真实数据只读验证
 
 ```text
-dl-lab/llmwiki/wiki       8 pages   compatibility
+dl-lab/llmwiki/wiki       8 pages   configured
 reading-notes/wiki       33 pages   configured
-soc/knowledge/wiki        0 pages   compatibility
+soc/knowledge/wiki        0 pages   configured
 workspace-wiki/wiki       4 pages   configured
 ```
 
-（最后一行原为 `ai-workspace/wiki … compatibility`，见 6.1 的迁移。）
+（此表是 6.1 / 6.2 完成后的状态。最初四套里只有 reading-notes 是 configured，
+根 Wiki 那行原为 `ai-workspace/wiki … compatibility`。）
 
 代表性搜索：
 
@@ -218,10 +223,10 @@ workspace-wiki/wiki       4 pages   configured
 
 四套结构 lint：
 
-- dl-lab：0 error / 0 warning。
+- dl-lab：0 error / 0 warning / 0 notice。
 - reading-notes：0 error / 0 warning / 1 expected human-action notice。
-- soc：0 error / 1 warning，缺 `SCHEMA.md`。
-- 根 Wiki：lint 0 error / 0 warning（迁入 `workspace-wiki` 后仍为 0/0/0）。
+- soc：0 error / 0 warning / 0 notice（`missing-schema` 已随 6.2 消掉）。
+- workspace-wiki：0 error / 0 warning / 0 notice。
 
 ### 4.4 doctor 找到的硬问题（已在 6.1 修掉）
 
@@ -254,8 +259,10 @@ reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered
 | `reading-notes` | `main...origin/main [ahead 1]`，干净 | `0084edd` | 否 |
 | `ai-workspace` | `main...origin/main [ahead 4]`，三个 archive 目录 untracked | `bd298cf` 等 | 否 |
 | `workspace-wiki` | `main`，工作树干净；**尚无 remote** | `d4e0fdf` | 否 |
-| `dl-lab/llmwiki` | detached HEAD，指向 `612bd0c` | 无本轮改动 | — |
-| `soc/knowledge` | detached HEAD，指向 `c58b199` | 无本轮改动 | — |
+| `dl-lab` | `main...origin/main [ahead 2]`，干净 | `f7060e2` 等 | 否 |
+| `dl-lab/llmwiki`(dl-lab-docs) | **已切回 `main`**，干净 | `250c96e` | 否 |
+| `soc` | `main...origin/main [ahead 1]`，`docs/` untracked | `ce8e19d` | 否 |
+| `soc/knowledge`(soc-docs) | **已切回 `main`**，干净 | `db9e157` `ede6494` | 否 |
 
 本交接文件每次更新都会让 `agent-wiki` 出现新改动；若形成 commit，以实际 `git log` 为准。
 
@@ -296,16 +303,62 @@ reading-notes 在本地 commit 后 `doctor` 同样显示 canonical files covered
 剩余一项：`workspace-wiki` 的 GitHub 远端尚未创建，`doctor` 会持续报 `no-origin`
 警告。建远端属对外动作，需用户明确指示。
 
-### 6.2 完成其余 Wiki 的兼容接入
+### 6.2 其余 Wiki 的兼容接入，已完成
 
-1. dl-lab：添加 `.agent-wiki.json` 和可选 `review.base`，不批量改 8 个 legacy 页。
-2. soc：先补最小 `SCHEMA.md`，再加配置；它当前只有 index/log，没有内容页。
-3. 两个文档仓现在都是 detached HEAD/submodule。修改前先确认正确分支和双仓提交顺序，
-   不要直接在 detached HEAD 上留下无人引用的 commit。
+两个文档仓原先都是 detached HEAD，且 HEAD 与本地 `main`、`origin/main` **同点**，
+所以直接 `git checkout main` 即可，没有游离 commit 丢失。提交顺序按 soc-docs
+README 的既有约定：文档仓先 commit，再回代码仓 `git add <挂载点>` 同步 gitlink。
+
+**dl-lab-docs**（`dl-lab/llmwiki`，commit `250c96e`；父仓 `f7060e2`）
+
+- `.agent-wiki.json` 完全按该仓 `wiki/SCHEMA.md` 已有的约定填，不引入新规则。
+- `source_required_frontmatter` 只写 `authors` + `ingested`：SCHEMA.md 的 raw 源
+  策略是「`raw` 或 `url`+`retrieved` 二选一」，而 agent-wiki 这个字段是**平铺
+  必填表、不支持二选一**；写死 `raw` 会让将来的纯 URL 源页误报缺字段。
+  `raw` 存在时的实体校验由 lint 的 `missing-raw-source` 单独兜。
+- 8 个历史页保持 `(legacy)`，**没有**批量补 status。SCHEMA.md 补了一节写明这点。
+
+**soc-docs**（`soc/knowledge`，commit `db9e157` `ede6494`；父仓 `ce8e19d`）
+
+这个仓不是「补个最小 SCHEMA.md」就完事，实际动了两处结构：
+
+1. **schema 归位**。该仓的 schema 一直住在仓根 `CLAUDE.md`（标题就叫
+   「RK3566 驱动开发知识库 - Schema」），内容完整。新写一份最小 `wiki/SCHEMA.md`
+   会造出第二份 schema 跟着漂移，所以改为整体 `git mv` 到 `wiki/SCHEMA.md`，
+   `CLAUDE.md` 变成指向它的软链 —— Agent 进仓照旧读得到，内容只有一份。
+   方向不能反：真文件留在 `wiki/` 内，Obsidian 打开 vault 才看得到。
+   与本仓 `CLAUDE.md → AGENTS.md` 的做法一致。
+2. **布局从扁平改为子目录**。原 schema 定的是 `wiki/source-*.md`、
+   `wiki/<entity>.md` 全摆在 `wiki/` 根下、靠文件名前后缀区分类型。但
+   `propose` 的 `_safe_destination` 写死「目标首段必须落在 `content_directories`
+   之内」，扁平布局下该命令**永远不可用**。用户拍板改子目录：
+   `sources/ entities/ concepts/ synthesis/ workflows/`。该仓当时 0 个内容页，
+   迁移成本为零，顺带跟另外三套对齐。`workflows` 是该仓特有类型，
+   `TYPE_DIRECTORIES` 里没有它 —— 不影响，`propose` 对未知 type 只跳过目录匹配、
+   仍要求落在 `content_directories` 内。
+
+   已在 scratch fixture 上按该仓 `.agent-wiki.json` 实跑验证：
+   `workflows/…` 与 `concepts/…` 均 Staged for review 且被强制写入
+   `status: review`；扁平目标 `rk3566.md` 被拒；`entities/device-tree.md`
+   载 `type: concept` 被拒（belongs in `concepts/`）。
+
+- `required_frontmatter` 只有 `type/title/tags`，`source_required_frontmatter`
+  是 `source`/`date` —— 该仓资料页用 `source/author/date/url` 记来源，不是通用的
+  `raw`/`ingested`。都照抄仓内已有模板，没有发明规则。
+- 实体页/概念页模板补了 `sources` 字段：lint 对 `type` 非 `source` 的页面**硬编码**
+  要求该字段（`lint.py` 里 `required.append("sources")`，不可配置），原模板没有，
+  不补的话将来每个新页都会报 `missing-field`。
+- 补齐 `raw/` 与 `raw/assets/` —— schema 一直这么写，目录此前并不存在。
+- `wiki/log.md` 记了一条 `schema` 操作；`README.md` 的 schema 指针改到新位置。
 
 ### 6.3 接回工作区入口
 
-让根 `bin/ws wiki` 成为薄包装，调用：
+**先核实前提**：`bin/ws` 在根仓里**并不存在**。它是上一轮 workflow-rebuild-v2
+的 P3.5 计划过、从未建出来的文件（见该轮 HANDOFF 第 171、178 行）。所以这一步
+要么是「新建 `bin/ws`」而非「改造」，要么该重新问用户是否还需要这个入口 ——
+`agent-wiki` 已经是用户级 CLI，`bin/ws wiki` 是否还有存在价值需要用户判断。
+
+若确认要建，让 `bin/ws wiki` 成为薄包装，调用：
 
 ```bash
 agent-wiki discover /home/rf_s/ai-workspace
@@ -346,7 +399,10 @@ Hermes 也自带一个名为 `llm-wiki` 的 builtin skill。新项目使用独�
 - `ai-workspace` 的 `bd298cf` 等 4 个本地 commit。
 - `workspace-wiki` 的 `d4e0fdf`；该仓**远端还没建**，push 前需先由用户确认仓名与
   可见性（建议 `git@github.com:rf-s-ca-us/workspace-wiki.git`，私有）。
-- 后续用户批准的子模块 commit。
+- `dl-lab-docs` 的 `250c96e`，然后才是 `dl-lab` 的 `f7060e2`。
+- `soc-docs` 的 `db9e157` `ede6494`，然后才是 `soc` 的 `ce8e19d`。
+
+双仓顺序是硬的：文档仓先 push，父仓的 gitlink 才有得指。
 
 ## 7. 已知限制，不要误报成完成
 
