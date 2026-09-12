@@ -45,6 +45,7 @@ agent-wiki status [PATH ...] [--recursive] [--json]
 agent-wiki propose DRAFT --to concepts/slug.md [--target PATH]
 agent-wiki publish concepts/slug.md [--target PATH]
 agent-wiki doctor [PATH ...] [--recursive] [--json]
+agent-wiki usage [--by wiki|cmd|month] [--last 90d] [--funnel] [--queries] [--json] [--log PATH]
 ```
 
 未安装时也可以从源码运行：
@@ -89,6 +90,16 @@ python3 scripts/install_skill.py
 安装器默认创建用户级目录软链接，重复运行是幂等的，并拒绝覆盖不同来源的已有 Skill。使用 `--mode copy` 可以改为复制 tagged checkout 中的版本。
 
 配置文件是项目根目录下的 `.agent-wiki.json`。没有配置文件时，CLI 会以兼容模式识别包含 `SCHEMA.md`，或同时包含 `index.md` 与 `log.md` 的 `wiki/` 目录。
+
+## 使用量事件日志
+
+每次 CLI 调用结束时会向 `~/.local/state/agent-wiki/usage.jsonl`（尊重 `XDG_STATE_HOME`）追加一行 JSON 事件：时间、子命令、目标 wiki、退出码、耗时与截断的 argv。`agent-wiki usage` 离线聚合这些事件。约束：
+
+- 观测面可牺牲：写入失败静默放弃，绝不影响主命令的输出与退出码。
+- 数据不进 git：日志在本机 state 目录，是运行产物，不是 wiki 内容。
+- 记录一切、分析时分拣：`init`/`doctor` 等开发期调用照记，口径由 `usage` 的视图与 `--last` 过滤。
+- 覆盖范围是结构化 CLI 操作，不含对页面文件的直接读取，不是全量阅读量。
+- 设 `AGENT_WIKI_NO_LOG=1` 可整体停用。
 
 ## 稳定性约束
 

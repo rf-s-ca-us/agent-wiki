@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
-from datetime import datetime
+import time
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Sequence
 
 from . import __version__
@@ -16,6 +19,17 @@ from .lint import lint, suggest_pages, summary
 from .search import backlinks, search, top_linked
 from .stats import render as render_stats, stats
 from .status import wiki_status
+from .usage import (
+    append_event,
+    count_by,
+    filter_since,
+    funnel,
+    last_seen,
+    load_events,
+    queries,
+    render_funnel,
+    render_queries,
+)
 from .workflow import propose, publish, review
 
 
@@ -265,6 +279,45 @@ def _cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_usage(args: argparse.Namespace) -> int:
+    path = Path(args.log) if args.log else None
+    events = load_events(path)
+    if args.last:
+        events = filter_since(events, args.last)
+    if args.funnel:
+        result = funnel(events)
+        if args.json:
+            _json(result)
+        else:
+            print(render_funnel(result))
+        return 0
+    if args.queries:
+        result = queries(events)
+        if args.json:
+            _json(result)
+        else:
+            print(render_queries(result))
+        return 0
+    field = {"wiki": "target", "cmd": "cmd", "month": "month"}[args.by]
+    counts = count_by(events, field)
+    if args.json:
+        payload: dict[str, object] = {"events": len(events), "by": counts}
+        if args.by == "wiki":
+            payload["last_seen"] = last_seen(events, field)
+        _json(payload)
+        return 0
+    label = {"wiki": "wiki", "cmd": "subcommand", "month": "month"}[args.by]
+    print(f"{len(events)} event(s) by {label}" + (f", last {args.last}" if args.last else ""))
+    if not counts:
+        print("  (no usage recorded yet)")
+        return 0
+    endings = last_seen(events, field) if args.by == "wiki" else {}
+    for key, count in counts.items():
+        suffix = f"    last {endings[key]}" if key in endings else ""
+        print(f"  {count:5d}  {key or '(no target)'}{suffix}")
+    return 0
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     configs = _configs(args.paths, args.recursive)
     records = []
@@ -400,6 +453,21 @@ def build_parser() -> argparse.ArgumentParser:
     publish_parser.add_argument("--target", default=".", help="Wiki project or wiki directory.")
     publish_parser.set_defaults(func=_cmd_publish)
 
+    usage_parser = subparsers.add_parser(
+        "usage",
+        help="Aggregate local usage events (observational only; counts CLI calls, not page reads).",
+    )
+    usage_parser.add_argument("--by", choices=["wiki", "cmd", "month"], default="cmd",
+                              help="Group events by target wiki, subcommand, or month.")
+    usage_parser.add_argument("--last", help="Only count events newer than this, e.g. 90d.")
+    usage_parser.add_argument("--funnel", action="store_true",
+                              help="propose → publish conversion, joined by page slug.")
+    usage_parser.add_argument("--queries", action="store_true",
+                              help="Frequency of successful search queries and their terms.")
+    usage_parser.add_argument("--log", help="Read this usage.jsonl instead of the default location.")
+    usage_parser.add_argument("--json", action="store_true")
+    usage_parser.set_defaults(func=_cmd_usage)
+
     doctor_parser = subparsers.add_parser("doctor", help="Check Git coverage and durability invariants.")
     doctor_parser.add_argument("paths", nargs="*")
     doctor_parser.add_argument("--recursive", action="store_true", help="Discover every wiki below each path.")
@@ -407,6 +475,33 @@ def build_parser() -> argparse.ArgumentParser:
     doctor_parser.set_defaults(func=_cmd_doctor)
 
     return parser
+
+
+def _log_usage(argv: Sequence[str] | None, args: argparse.Namespace, rc: int, seconds: float) -> None:
+    """Append one usage event after every dispatched subcommand.
+
+    The whole body is fail-silent on purpose: observation must never be
+    able to change the CLI's output, exit code, or latency profile.
+    Disable entirely with AGENT_WIKI_NO_LOG=1.
+    """
+    if os.environ.get("AGENT_WIKI_NO_LOG"):
+        return
+    try:
+        raw_target = getattr(args, "target", None) or ""
+        if not raw_target:
+            paths = getattr(args, "paths", None) or []
+            raw_target = paths[0] if paths else getattr(args, "path", "")
+        event = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "cmd": args.func.__name__.removeprefix("_cmd_"),
+            "target": str(Path(str(raw_target)).resolve()) if raw_target else "",
+            "exit": rc,
+            "ms": round(seconds * 1000),
+            "argv": [str(item)[:300] for item in list(argv or sys.argv[1:])[:12]],
+        }
+        append_event(event)
+    except Exception:
+        pass
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -421,11 +516,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if stray_flags or not hasattr(args, "paths"):
             parser.error(f"unrecognized arguments: {' '.join(extra)}")
         args.paths = list(args.paths) + extra
+    started = time.monotonic()
     try:
-        return int(args.func(args))
+        rc = int(args.func(args))
     except (OSError, ValueError) as exc:
         print(f"agent-wiki: {exc}", file=sys.stderr)
-        return 2
+        rc = 2
+    _log_usage(argv, args, rc, time.monotonic() - started)
+    return rc
 
 
 if __name__ == "__main__":

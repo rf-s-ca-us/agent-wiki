@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from agent_wiki import cli, usage
 from agent_wiki.config import CONFIG_NAME, discover, load_config, resolve_target
 from agent_wiki.doctor import doctor
 from agent_wiki.frontmatter import parse, set_scalar
@@ -364,6 +369,130 @@ class AgentWikiTestCase(unittest.TestCase):
         (other / "SKILL.md").write_text("other\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "refusing to overwrite"):
             install(["codex"], home=home, source=other)
+
+
+class UsageLogTests(unittest.TestCase):
+    """The usage event log: appended at CLI exit, aggregated by `usage`.
+
+    Fail-silence is a contract: no logging path may change the CLI's
+    output, exit code, or raise.
+    """
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.project = self.root / "project"
+        initialize(self.project)
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def _main(self, argv: list[str], **env: str) -> int:
+        overrides = {"XDG_STATE_HOME": str(self.state), "AGENT_WIKI_NO_LOG": "", **env}
+        with mock.patch.dict(os.environ, overrides):
+            return cli.main(argv)
+
+    def _events(self) -> list[dict]:
+        return usage.load_events(self.state / "agent-wiki" / "usage.jsonl")
+
+    def test_every_dispatched_subcommand_appends_exactly_one_valid_event(self) -> None:
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            rc = self._main(["status", str(self.project)])
+        self.assertEqual(rc, 0)
+        self.assertIn("review queue: 0", buffer.getvalue())  # stdout unchanged
+        events = self._events()
+        self.assertEqual(len(events), 1)
+        for field in usage.EVENT_FIELDS:
+            self.assertIn(field, events[0])
+        self.assertEqual(events[0]["cmd"], "status")
+        self.assertEqual(events[0]["exit"], 0)
+        self.assertEqual(events[0]["target"], str(self.project.resolve()))
+
+        # 失败的调用也要留痕,退出码如实记录
+        rc = self._main(["publish", "nope.md", "--target", str(self.project)])
+        self.assertEqual(rc, 2)
+        events = self._events()
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[1]["cmd"], "publish")
+        self.assertEqual(events[1]["exit"], 2)
+
+    def test_agent_wiki_no_log_disables_recording(self) -> None:
+        rc = self._main(["status", str(self.project)], AGENT_WIKI_NO_LOG="1")
+        self.assertEqual(rc, 0)
+        self.assertFalse((self.state / "agent-wiki" / "usage.jsonl").exists())
+
+    def test_unwritable_state_never_breaks_the_cli(self) -> None:
+        blocker = self.root / "blocker"
+        blocker.write_text("a file, not a directory\n", encoding="utf-8")
+        rc = self._main(["status", str(self.project)], XDG_STATE_HOME=str(blocker))
+        self.assertEqual(rc, 0)
+
+    def test_funnel_joins_propose_to_publish_by_slug(self) -> None:
+        log = self.root / "usage.jsonl"
+        rows = [
+            {"ts": "2026-09-01T00:00:00+00:00", "cmd": "propose", "target": "/w", "exit": 0,
+             "ms": 1, "argv": ["propose", "d.md", "--to", "concepts/backprop.md"]},
+            {"ts": "2026-09-02T00:00:00+00:00", "cmd": "propose", "target": "/w", "exit": 0,
+             "ms": 1, "argv": ["propose", "d2.md", "--to", "concepts/pending.md"]},
+            {"ts": "2026-09-03T00:00:00+00:00", "cmd": "publish", "target": "/w", "exit": 0,
+             "ms": 1, "argv": ["publish", "concepts/backprop.md"]},
+            # 失败的 publish 不算已发布
+            {"ts": "2026-09-03T01:00:00+00:00", "cmd": "publish", "target": "/w", "exit": 2,
+             "ms": 1, "argv": ["publish", "concepts/backprop.md"]},
+        ]
+        log.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        result = usage.funnel(usage.load_events(log))
+        self.assertEqual(result["published"], ["concepts/backprop.md"])
+        self.assertEqual(result["waiting"], ["concepts/pending.md"])
+        self.assertEqual(result["rate"], 0.5)
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            rc = self._main(["usage", "--funnel", "--json", "--log", str(log)])
+        self.assertEqual(rc, 0)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(payload["waiting"], ["concepts/pending.md"])
+
+    def test_views_count_by_wiki_cmd_and_month(self) -> None:
+        log = self.root / "usage.jsonl"
+        rows = [
+            {"ts": "2026-08-15T00:00:00+00:00", "cmd": "search", "target": "/a", "exit": 0,
+             "ms": 1, "argv": ["search", "反向传播", "/a"]},
+            {"ts": "2026-09-01T00:00:00+00:00", "cmd": "status", "target": "/a", "exit": 0,
+             "ms": 1, "argv": ["status", "/a"]},
+            {"ts": "2026-09-10T00:00:00+00:00", "cmd": "status", "target": "/b", "exit": 0,
+             "ms": 1, "argv": ["status", "/b"]},
+            "this line is torn garbage and must be skipped",
+        ]
+        log.write_text(
+            "\n".join(row if isinstance(row, str) else json.dumps(row) for row in rows) + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(len(usage.load_events(log)), 3)
+        self.assertEqual(usage.count_by(usage.load_events(log), "month"),
+                         {"2026-09": 2, "2026-08": 1})
+        self.assertEqual(usage.count_by(usage.load_events(log), "target"), {"/a": 2, "/b": 1})
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            rc = self._main(["usage", "--by", "wiki", "--json", "--log", str(log)])
+        self.assertEqual(rc, 0)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(payload["events"], 3)
+        self.assertEqual(payload["last_seen"]["/b"], "2026-09-10T00:00:00+00:00")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = self._main(["usage", "--last", "5x", "--log", str(log)])
+        self.assertEqual(rc, 2)  # bad window is a usage error, not a crash
+
+    def test_search_query_extraction_skips_value_flags(self) -> None:
+        self.assertEqual(usage.search_query(["search", "梯度 下降", "/a"]), "梯度 下降")
+        self.assertEqual(usage.search_query(["search", "梯度 下降", "/a", "--top", "5"]), "梯度 下降")
+        self.assertEqual(usage.search_query(["search", "--top", "5", "梯度", "/a"]), "梯度")
+        self.assertEqual(usage.search_query(["search", "--json"]), "")
 
 
 if __name__ == "__main__":
